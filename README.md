@@ -23,7 +23,7 @@ Isilon(PowerScale) 관리 접속을 **MFA bastion 3대로만** 허용하는 체�
 |---|---|
 | 비밀번호 유출 | 공개키와 OTP 없이는 로그인 불가 |
 | 공개키(개인키 파일) 유출 | 비밀번호와 OTP 필요 |
-| OTP 가로채기 후 재사용 | FreeIPA 가 사용한 코드를 거부 |
+| OTP 가로채기 후 재사용 | FreeIPA 가 사용한 코드를 거부. 단, 사용 기록이 다른 IPA 로 복제되기 전(보통 1초 미만, 복제가 밀리면 더 길 수 있음)에는 그 IPA 에서 한 번 더 통할 수 있음. SSH 키와 비밀번호도 있어야 가능 |
 | OTP 미등록 계정으로 우회 | KDC 가 OTP 인증 사용자에게만 bastion 티켓 발급 |
 | bastion 에 백도어 키 심기 | `authorized_keys` 무시, 공개키는 IPA 에서만 조회 |
 | ProxyJump/터널로 녹화 우회 | WebUI 포트 외 포워딩 차단 |

@@ -107,13 +107,14 @@ t_auth() {
   code hong; local used=$OTP; unlock hong
   out=$(login client hong "$USERPW" "$used" 'echo LOGIN-OK' $KEY);    has "정상 로그인" "$out" '^LOGIN-OK'
   out=$(login client hong "$USERPW" "$used" 'echo LOGIN-OK' $KEY);    denied "사용한 OTP 재사용 거부" "$out"
-  # 같은 OTP 를 다른 IPA 서버에 바로 재사용 (복제 지연 창)
+  # 같은 OTP 를 다른 IPA 서버에 재사용. 사용 기록은 비동기로 복제되며(실측 0.3초 안팎, 드물게 1초 초과)
+  # 그 사이에는 FreeIPA 구조상 막을 수 없으므로 3초 뒤를 기준으로 본다.
   code hong; unlock hong
   local bind='ldapwhoami -x -H ldap://HOST -ZZ -D uid=hong,cn=users,cn=accounts,dc=infra,dc=example,dc=com -w PW 2>&1'
   bind=${bind/PW/$USERPW$OTP}
   has   "(대조) ipa1 에 비밀번호+OTP LDAP 인증" "$(dx ipa1 bash -c "${bind/HOST/ipa1.infra.example.com}")" 'dn: uid=hong'
-  sleep 1
-  hasnt "같은 OTP 를 1초 뒤 ipa2 에서 재사용 거부" "$(dx ipa1 bash -c "${bind/HOST/ipa2.infra.example.com}")" 'dn: uid=hong|contact'
+  sleep 3
+  hasnt "같은 OTP 를 3초 뒤 ipa2 에서 재사용 거부" "$(dx ipa1 bash -c "${bind/HOST/ipa2.infra.example.com}")" 'dn: uid=hong|contact'
   has   "LDAP 도 OTP 없이는 거부 (EnforceLDAPOTP)" "$(dx ipa1 bash -c "${bind/HOST/ipa1.infra.example.com}" | sed 's/x^//'; dx ipa1 ldapwhoami -x -H ldap://ipa1.infra.example.com -ZZ -D uid=hong,cn=users,cn=accounts,dc=infra,dc=example,dc=com -w "$USERPW" 2>&1)" 'Invalid credentials'
   ipa1 "echo -e '$USERPW\n$USERPW' | ipa passwd nokim >/dev/null; ipa user-mod nokim --password-expiration=$(date -u -d +30days +%Y%m%d%H%M%SZ) >/dev/null"
   # 대조군: 비밀번호 자체는 맞다는 것을 확인해야 거부가 의미 있다
