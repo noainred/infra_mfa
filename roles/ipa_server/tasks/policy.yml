@@ -20,6 +20,7 @@
         - [ipa, user-mod, admin, --user-auth-type=password]
         - [ipa, config-mod, --user-auth-type=otp]
         - [ipa, config-mod, --addattr, ipaConfigString=EnforceLDAPOTP]
+        - [ipa, otpconfig-mod, "--totp-auth-window={{ ipa_totp_auth_window }}"]
         - [ipa, pwpolicy-mod, --minlength=12, --minclasses=3, --history=5, --maxfail=5, --failinterval=600, --lockouttime=900]
 
     - name: 그룹과 HBAC 규칙

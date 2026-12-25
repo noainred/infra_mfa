@@ -56,6 +56,8 @@ up() {
   cat > "$work/group_vars/all/zz_lab.yml" <<EOF
 lab_mode: true
 manage_time: false
+# 테스트가 기다리지 않고 다음 코드를 미리 쓸 수 있도록 FreeIPA 기본 창을 유지한다
+ipa_totp_auth_window: 300
 # 이 커널에 IPv6 가 없으면 conncheck 의 IPv6 응답기가 뜨지 못한다
 ipa_replica_extra_args: [$([[ -e /proc/net/if_inet6 ]] || echo --skip-conncheck)]
 vip: $net.30

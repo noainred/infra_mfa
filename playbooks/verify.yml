@@ -39,7 +39,8 @@
         set -e
         export KRB5CCNAME=MEMORY:verify
         kinit -k host/{{ inventory_hostname }}
-        sss_cache -g bastion-users
+        # 캐시에 아직 없으면 2 를 반환하지만 문제가 아니다
+        sss_cache -g bastion-users || true
         getent group bastion-users
       changed_when: false
 

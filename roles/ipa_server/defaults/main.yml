@@ -14,3 +14,5 @@ ipa_users_absent: "{{ bastion_users | selectattr('state', 'defined') | selectatt
 ipa_users_present: "{{ bastion_users | reject('in', ipa_users_absent) | list }}"
 # 예: 방화벽 특성상 설치 전 포트 검사가 불가능하면 ['--skip-conncheck']
 ipa_replica_extra_args: []
+# OTP 시계 오차 허용 범위(앞뒤 초). FreeIPA 기본 300 은 앞뒤 10개 코드가 모두 유효해 너무 넓다.
+ipa_totp_auth_window: 90

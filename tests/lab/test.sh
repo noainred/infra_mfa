@@ -15,6 +15,8 @@ declare -A secret step
 code() { # 사용자 -> 전역 OTP 에 새 코드
   local now=$(( $(date +%s) / 30 )); local s=${step[$1]:-0}
   (( s < now )) && s=$now || s=$((s+1)); step[$1]=$s
+  # 허용 창은 10단계. 너무 앞서가면 정상 코드도 거부되므로 따라잡을 때까지 기다린다
+  while (( s > $(date +%s) / 30 + 8 )); do sleep 2; done
   OTP=$(docker exec mfalab-client oathtool --totp -b -N "@$((s*30))" "${secret[$1]}")
 }
 
