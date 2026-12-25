@@ -1,0 +1,3 @@
+---
+- name: Import common handlers
+  ansible.builtin.import_tasks: "../../common/handlers/main.yml"

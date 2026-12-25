@@ -1,0 +1,5 @@
+---
+l4_peers: "{{ groups['l4'] | difference([inventory_hostname]) | map('extract', hostvars, 'node_ip') | list }}"
+l4_priority: "{{ 150 - 10 * groups['l4'].index(inventory_hostname) }}"
+# node_ip 가 붙어 있는 인터페이스
+l4_iface: "{{ ansible_facts['interfaces'] | map('regex_replace', '-', '_') | map('extract', ansible_facts) | selectattr('ipv4', 'defined') | selectattr('ipv4.address', 'equalto', node_ip) | map(attribute='device') | first }}"

@@ -1,0 +1,86 @@
+---
+- name: FreeIPA 서버는 EL9 전용
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'RedHat'
+    fail_msg: "FreeIPA 서버(ipa 그룹)는 Rocky/RHEL/Alma 9 이어야 합니다."
+
+- name: 패키지
+  ansible.builtin.package:
+    name: [ipa-server, ipa-client]
+    state: present
+  when: not lab_mode
+
+- name: Loopback IPv6 (FreeIPA 필수)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-infra-mfa-ipa.conf
+    mode: "0644"
+    content: |
+      net.ipv6.conf.lo.disable_ipv6 = 0
+  register: ipa_sysctl
+  when: not lab_mode
+
+- name: Sysctl 반영
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-infra-mfa-ipa.conf
+  when: ipa_sysctl is changed
+  changed_when: true
+
+- name: 방화벽
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: firewall
+  vars:
+    fw_role: ipa_server
+  when: manage_firewall and not lab_mode
+
+- name: 설치 상태
+  ansible.builtin.command: grep -qi '^complete = true' /var/lib/ipa/sysrestore/sysrestore.state
+  register: ipa_installed
+  changed_when: false
+  failed_when: false
+
+- name: 첫 서버 설치
+  ansible.builtin.command:
+    argv:
+      - ipa-server-install
+      - --unattended
+      - "--realm={{ ipa_realm }}"
+      - "--domain={{ ipa_domain }}"
+      - "--hostname={{ inventory_hostname }}"
+      - "--ds-password={{ ipa_ds_password }}"
+      - "--admin-password={{ ipa_admin_password }}"
+      - --no-ntp
+      - --no-host-dns
+  register: ipa_primary_result
+  failed_when: false
+  no_log: true
+  changed_when: true
+  when: ipa_installed.rc != 0 and inventory_hostname == ipa_primary
+
+- name: 복제 서버 설치
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ipa-replica-install', '--unattended',
+          '--server=' ~ ipa_primary, '--realm=' ~ ipa_realm, '--domain=' ~ ipa_domain,
+          '--hostname=' ~ inventory_hostname,
+          '--principal=admin', '--admin-password=' ~ ipa_admin_password,
+          '--setup-ca', '--no-ntp', '--no-host-dns'] + ipa_replica_extra_args }}
+  register: ipa_replica_result
+  failed_when: false
+  no_log: true
+  changed_when: true
+  when: ipa_installed.rc != 0 and inventory_hostname != ipa_primary
+
+# 설치 명령에는 비밀번호가 있어 출력을 숨기므로, 실패 원인은 로그 위치로 안내한다.
+- name: 설치 결과
+  ansible.builtin.fail:
+    msg: >-
+      FreeIPA 설치 실패. {{ inventory_hostname }} 의
+      /var/log/{{ 'ipaserver' if inventory_hostname == ipa_primary else 'ipareplica' }}-install.log 를 확인하세요.
+      재시도 전에 `ipa-server-install --uninstall` 로 정리해야 할 수 있습니다.
+  when: (ipa_primary_result.rc | default(0)) != 0 or (ipa_replica_result.rc | default(0)) != 0
+
+- name: OTP 발급 스크립트
+  ansible.builtin.copy:
+    src: bastion-otp-issue
+    dest: /usr/local/sbin/bastion-otp-issue
+    mode: "0700"

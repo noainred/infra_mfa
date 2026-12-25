@@ -1,0 +1,36 @@
+---
+- name: 필수 변수 확인
+  run_once: true
+  delegate_to: localhost
+  become: false
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - vault_ipa_admin_password | length >= 12
+      - vault_ipa_ds_password | length >= 12
+      - vault_ipa_admin_password != vault_ipa_ds_password
+      - allowed_client_cidrs | length > 0
+      - "'0.0.0.0/0' not in allowed_client_cidrs + mgmt_cidrs"
+      - mgmt_cidrs | length > 0
+      - isilon_nodes | length > 0
+      - groups['ipa'] | length >= 1
+      - groups['bastion'] | length >= 1
+      - l4_mode in ['internal', 'external']
+      - l4_mode == 'external' or groups['l4'] | default([]) | length >= 1
+      - l4_mode == 'internal' or l4_external_gateway | length > 0
+      - l4_mode == 'internal' or l4_external_health_sources | length > 0
+      - bastion_mfa_port | int != 22
+    fail_msg: >-
+      inventory/group_vars/all 의 값이 비었거나 안전하지 않습니다.
+      위 assertion 항목을 확인하세요 (비밀번호는 12자 이상, 서로 달라야 함).
+
+- name: 호스트별 확인
+  delegate_to: localhost
+  become: false
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - node_ip is defined
+      - inventory_hostname.split('.') | length >= 3
+      - ansible_user | default('') not in ['', 'root'] or common_minimal
+    fail_msg: "node_ip, FQDN 호스트 이름, root 가 아닌 ansible_user 가 필요합니다."

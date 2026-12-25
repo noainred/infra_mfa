@@ -1,0 +1,27 @@
+#!/bin/bash
+# bastion 사용자에게 임시 비밀번호와 TOTP 토큰을 발급한다. (재발급 시 기존 토큰은 모두 폐기)
+# 사용: sudo bastion-otp-issue <사용자>
+# 출력된 QR/비밀번호는 본인에게 직접 전달하고 화면을 지운다. 메일/메신저로 보내지 말 것.
+set -euo pipefail
+
+user=${1:?사용법: bastion-otp-issue <사용자>}
+[[ $user =~ ^[a-z_][a-z0-9_.-]*$ ]] || { echo "잘못된 사용자 이름" >&2; exit 1; }
+[[ $user != admin ]] || { echo "admin 은 대상이 아닙니다" >&2; exit 1; }
+
+ccdir=$(mktemp -d)
+export KRB5CCNAME="FILE:$ccdir/cc" LC_ALL=C.UTF-8
+trap 'kdestroy -q 2>/dev/null || true; rm -rf -- "$ccdir"' EXIT
+kinit admin
+
+ipa group-show bastion-users --raw --all | grep -q "uid=$user," \
+  || { echo "$user 는 bastion-users 그룹에 없습니다. playbooks/users.yml 을 먼저 실행하세요." >&2; exit 1; }
+
+# 새 토큰을 만들기 전에 기존 토큰을 지워 분실한 휴대폰이 계속 쓰이지 않게 한다.
+while read -r id; do
+  [[ -n $id ]] && ipa otptoken-del "$id"
+done < <(ipa otptoken-find --owner="$user" --raw 2>/dev/null | sed -n 's/^ *ipatokenuniqueid: *//p')
+
+ipa user-unlock "$user" >/dev/null 2>&1 || true
+ipa user-mod "$user" --random | grep -i 'random password'
+ipa otptoken-add --type=totp --owner="$user" --algo=sha1 --digits=6 --desc="bastion $(date +%F)"
+echo "첫 로그인 때 임시 비밀번호를 변경해야 합니다."

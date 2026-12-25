@@ -1,0 +1,83 @@
+---
+- name: 등록 상태
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: bastion_enrolled
+
+- name: IPA 에 호스트 준비
+  delegate_to: "{{ groups['ipa'][0] }}"
+  environment:
+    KRB5CCNAME: "FILE:/run/infra-mfa-enroll-{{ inventory_hostname }}.ccache"
+    LC_ALL: C.UTF-8
+  block:
+    - name: 관리자 티켓
+      ansible.builtin.command:
+        cmd: kinit admin
+        stdin: "{{ vault_ipa_admin_password }}"
+      no_log: true
+      changed_when: false
+
+    - name: 호스트 객체
+      ansible.builtin.command:
+        argv: [ipa, host-add, "{{ inventory_hostname }}", --force, "--ip-address={{ node_ip }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already exists' not in ipa_cmd.stderr
+
+    - name: 호스트 그룹
+      ansible.builtin.command:
+        argv: [ipa, hostgroup-add-member, bastion-hosts, "--hosts={{ inventory_hostname }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already a member' not in ipa_cmd.stdout
+
+    # 핵심 방어: KDC 가 OTP 로 인증한 사용자에게만 이 호스트의 티켓을 준다.
+    # bastion 설정이 잘못되더라도 비밀번호만으로는 로그인할 수 없다.
+    - name: OTP 인증 필수 (authentication indicator)
+      ansible.builtin.command:
+        argv: [ipa, host-mod, "{{ inventory_hostname }}", --auth-ind=otp]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'no modifications to be performed' not in ipa_cmd.stderr
+
+    - name: 재설치된 호스트의 이전 등록 해제
+      ansible.builtin.command:
+        argv: [ipa, host-disable, "{{ inventory_hostname }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already disabled' not in ipa_cmd.stderr
+      when: not bastion_enrolled.stat.exists
+
+    # 관리자 비밀번호 대신 1회용 등록 비밀번호만 bastion 으로 보낸다.
+    - name: 1회용 등록 비밀번호
+      ansible.builtin.command:
+        argv: [ipa, host-mod, "{{ inventory_hostname }}", --random, --raw]
+      register: bastion_enroll_pw
+      no_log: true
+      changed_when: true
+      when: not bastion_enrolled.stat.exists
+  always:
+    - name: 티켓 폐기
+      ansible.builtin.command: kdestroy
+      changed_when: false
+      failed_when: false
+
+- name: 클라이언트 등록
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ipa-client-install', '--unattended', '--force-join', '--fixed-primary',
+          '--domain=' ~ ipa_domain, '--realm=' ~ ipa_realm, '--hostname=' ~ inventory_hostname,
+          '--password=' ~ (bastion_enroll_pw.stdout | regex_search('randompassword: (.*)', '\1') | first),
+          '--no-ntp', '--no-ssh', '--no-sshd', '--no-sudo', '--no-dns-sshfp', '--mkhomedir']
+         + (bastion_ipa_servers | map('regex_replace', '^', '--server=') | list) }}
+  register: bastion_enroll_result
+  failed_when: false
+  no_log: true
+  changed_when: true
+  when: not bastion_enrolled.stat.exists
+  notify: Restart sssd
+
+- name: 등록 결과
+  ansible.builtin.fail:
+    msg: "IPA 등록 실패. {{ inventory_hostname }} 의 /var/log/ipaclient-install.log 를 확인하세요."
+  when: (bastion_enroll_result.rc | default(0)) != 0

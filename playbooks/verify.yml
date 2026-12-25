@@ -1,0 +1,84 @@
+---
+# 배포/변경 후 점검: ansible-playbook playbooks/verify.yml --ask-vault-pass
+- name: Isilon 차단 확인 (Ansible 실행 서버에서 직접 접속 시도)
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Bastion 이 아닌 곳에서 접속 시도
+      ansible.builtin.wait_for:
+        host: "{{ item.0.ip }}"
+        port: "{{ item.1 }}"
+        timeout: 4
+      register: verify_direct
+      failed_when: false
+      changed_when: false
+      loop: "{{ isilon_nodes | product([isilon_ssh_port, isilon_webui_port]) | list }}"
+      loop_control: { label: "{{ item.0.name }}:{{ item.1 }}" }
+
+    - name: 직접 접속이 막혀 있어야 정상
+      ansible.builtin.assert:
+        quiet: true
+        that: item.state | default('') != 'started'
+        fail_msg: >-
+          위험: bastion 을 거치지 않고 {{ item.item.0.name }}:{{ item.item.1 }} 에 접속됩니다.
+          docs/isilon.md 의 차단 설정이 적용되지 않았습니다.
+      loop: "{{ verify_direct.results }}"
+      loop_control: { label: "{{ item.item.0.name }}:{{ item.item.1 }}" }
+      ignore_errors: true   # noqa: ignore-errors  나머지 점검도 끝까지 보여준다
+      register: verify_isilon
+
+- name: Bastion 점검
+  hosts: bastion
+  become: true
+  gather_facts: false
+  tasks:
+    - name: IPA 연결 상태
+      ansible.builtin.command: "sssctl domain-status {{ ipa_domain }} --online"
+      register: verify_sssd
+      changed_when: false
+      failed_when: "'Online' not in verify_sssd.stdout"
+
+    - name: Isilon SSH 도달
+      ansible.builtin.wait_for: { host: "{{ item.ip }}", port: "{{ isilon_ssh_port }}", timeout: 5 }
+      loop: "{{ isilon_nodes }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: 시간 동기화 (OTP 전제조건)
+      ansible.builtin.command: chronyc waitsync 1 1
+      changed_when: false
+      when: manage_time
+
+    - name: 필수 서비스
+      ansible.builtin.command: systemctl is-active infra-mfa-firewall bastion-return-route.timer sssd
+      changed_when: false
+
+- name: L4 점검
+  hosts: l4
+  become: true
+  gather_facts: false
+  tasks:
+    - name: VIP 보유 여부
+      ansible.builtin.command: "ip -4 -o addr show to {{ vip }}"
+      register: verify_vip
+      changed_when: false
+
+    - name: VIP 는 한 대에만
+      ansible.builtin.assert:
+        quiet: true
+        that: ansible_play_hosts | map('extract', hostvars) | map(attribute='verify_vip.stdout') | select | list | length == 1
+        fail_msg: "VIP 가 없거나 두 대 이상에 있습니다. VRRP 통신(프로토콜 112)을 확인하세요."
+      run_once: true
+
+    - name: HAProxy 와 bastion 상태
+      ansible.builtin.command: /usr/libexec/keepalived/check_haproxy
+      changed_when: false
+
+- name: 결과
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Isilon 직접 접속 차단 여부 재확인
+      ansible.builtin.assert:
+        that: verify_isilon is not failed
+        fail_msg: "Isilon 에 bastion 을 우회해 접속할 수 있습니다. 위 결과를 확인하세요."
+        success_msg: "모든 점검 통과"

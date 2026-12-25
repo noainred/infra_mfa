@@ -1,0 +1,10 @@
+# 공식 FreeIPA 컨테이너(Rocky 9). 자동 설치 스크립트를 무력화하고 우리 Ansible 역할이 설치하게 한다.
+FROM freeipa/freeipa-server:rocky-9
+# 랩 전용: IPv6 가 꺼진 커널(ipv6.disable=1)에서도 돌도록 설치 전 IPv6 검사만 건너뛴다.
+RUN printf '#!/bin/sh\nexit 0\n' > /usr/sbin/ipa-server-configure-first \
+ && sed -i 's/^enabled *= *1/enabled=0/' /etc/yum.repos.d/*.repo \
+ && if [ ! -e /proc/net/if_inet6 ]; then \
+      sed -i '/def check_ipv6_stack_enabled(self):/a\        return' /usr/lib/python3.9/site-packages/ipaplatform/redhat/tasks.py; fi
+# 이미지가 /var/lib/gssproxy 를 /tmp 로 링크하므로 PrivateTmp 를 끄지 않으면 httpd 가 소켓을 못 찾는다.
+RUN sed -i 's/^PrivateTmp=true/PrivateTmp=false/' /usr/lib/systemd/system/httpd.service
+CMD ["no-exit"]

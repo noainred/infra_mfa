@@ -1,0 +1,64 @@
+---
+# ===== 반드시 환경에 맞게 수정 =====
+ipa_domain: infra.example.com
+ipa_realm: INFRA.EXAMPLE.COM
+
+# 사용자가 SSH 로 접속할 L4 가상 IP
+vip: 10.10.0.30
+vip_port: 22
+
+# 이 대역에서만 VIP 접속 허용 (관리자 PC, VPN 대역)
+allowed_client_cidrs:
+  - 10.20.30.0/24
+
+# 서버 자체를 관리하는 대역. Ansible 실행 서버가 반드시 포함돼야 한다.
+mgmt_cidrs:
+  - 10.10.9.0/24
+
+# bastion 이 접근할 수 있는 Isilon 노드/관리 IP.
+# ssh_host_keys 는 Isilon 콘솔에서 확인한 공개키 ("ssh-ed25519 AAAA..." 형식).
+# 없으면 사용자가 최초 접속할 때 지문을 직접 확인해야 하므로 넣는 것을 권장한다.
+isilon_nodes:
+  - name: isilon-1
+    ip: 10.10.5.11
+    ssh_host_keys: []
+isilon_ssh_port: 22
+isilon_webui_port: 8080
+# true 면 `ssh -L 8080:isilon-1:8080 <VIP>` 로 WebUI 접속을 허용한다
+isilon_webui_forwarding: true
+
+# bastion 사용자. 제거할 때는 목록에서 지우지 말고 state: absent 로 바꾼다.
+bastion_users: []
+#  - name: hong
+#    first: Gildong
+#    last: Hong
+#    ssh_public_keys: ["ssh-ed25519 AAAA... hong@pc"]
+#    state: present
+
+# ===== 필요할 때만 수정 =====
+# internal: l4 그룹에 keepalived + HAProxy 구성
+# external: 기존 하드웨어 L4 사용 (docs/operations.md 참고)
+l4_mode: internal
+# external 일 때만: bastion 응답 패킷이 돌아갈 L4 의 floating IP 와 헬스체크 출발지 IP
+l4_external_gateway: ""
+l4_external_health_sources: []
+
+# L4 -> bastion 전용 SSH 포트. 사용자는 이 포트를 직접 쓰지 않는다.
+bastion_mfa_port: 2222
+
+vrrp_router_id: 51
+
+# NTP 는 OTP 의 전제조건이다. 폐쇄망이면 사내 NTP 로 바꾼다.
+ntp_servers: [time.google.com, time.cloudflare.com]
+manage_time: true
+manage_firewall: true
+
+# bastion 이 추가로 나가야 하는 곳 (사내 DNS 등). root 가 쓰는 80/443(패키지 저장소)은 기본 허용.
+dns_servers: []
+
+# 중앙 로그 서버(SIEM). 비우면 전송하지 않는다. 운영에서는 반드시 지정 권장.
+syslog_target: ""
+syslog_port: 514
+
+# 유휴 셸 자동 종료(초)
+shell_idle_timeout: 900

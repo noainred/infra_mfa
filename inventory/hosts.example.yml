@@ -1,0 +1,22 @@
+# cp inventory/hosts.example.yml inventory/hosts.yml 후 수정
+# - 호스트 이름은 반드시 FQDN (FreeIPA 요구사항)
+# - node_ip: 해당 서버의 관리/서비스 IP. L4 와 bastion 은 같은 L2(서브넷)에 있어야 한다.
+all:
+  vars:
+    ansible_user: ansible          # root 불가. sudo 가능한 로컬 계정
+    ansible_host: "{{ node_ip }}"
+  children:
+    ipa:
+      hosts:
+        ipa1.infra.example.com: { node_ip: 10.10.0.11 }   # 첫 번째가 최초 설치 서버
+        ipa2.infra.example.com: { node_ip: 10.10.0.12 }
+        ipa3.infra.example.com: { node_ip: 10.10.0.13 }
+    bastion:
+      hosts:
+        bastion1.infra.example.com: { node_ip: 10.10.0.21 }
+        bastion2.infra.example.com: { node_ip: 10.10.0.22 }
+        bastion3.infra.example.com: { node_ip: 10.10.0.23 }
+    l4:                              # l4_mode: external 이면 비워 둔다
+      hosts:
+        l4a.infra.example.com: { node_ip: 10.10.0.31 }
+        l4b.infra.example.com: { node_ip: 10.10.0.32 }

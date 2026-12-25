@@ -1,0 +1,52 @@
+# {{ ansible_managed }}
+# sshd 는 먼저 읽은 값을 쓰므로 이 파일(00-)이 다른 drop-in 보다 우선한다.
+Port 22
+Port {{ bastion_mfa_port }}
+HostKey {{ bastion_hostkey }}
+
+# 공개키 + (비밀번호 + OTP). 둘 다 통과해야 한다.
+UsePAM yes
+PubkeyAuthentication yes
+KbdInteractiveAuthentication yes
+PasswordAuthentication no
+GSSAPIAuthentication no
+KerberosAuthentication no
+HostbasedAuthentication no
+PermitRootLogin no
+PermitEmptyPasswords no
+AuthenticationMethods publickey,keyboard-interactive:pam
+MaxAuthTries 4
+LoginGraceTime 60
+
+# 공개키는 IPA 에서만 읽는다. 사용자가 홈에 백도어 키를 심을 수 없다.
+AuthorizedKeysFile none
+AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys %u
+AuthorizedKeysCommandUser nobody
+PermitUserEnvironment no
+PermitUserRC no
+
+# ProxyJump/터널로 녹화를 우회하지 못하게 한다.
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+{% if isilon_webui_forwarding %}
+AllowTcpForwarding local
+PermitOpen{% for n in isilon_nodes %} {{ n.ip }}:{{ isilon_webui_port }} {{ n.name }}:{{ isilon_webui_port }}{% endfor %}
+
+{% else %}
+AllowTcpForwarding no
+{% endif %}
+
+LogLevel VERBOSE
+ClientAliveInterval 60
+ClientAliveCountMax 3
+MaxStartups 30:30:100
+
+# 서버 관리(Ansible) 전용: 관리 대역에서 22번 포트로 직접 올 때만, 키 인증
+Match User {{ ansible_user }} Address {{ mgmt_cidrs | join(',') }} LocalPort 22
+    AuthenticationMethods publickey
+    AuthorizedKeysFile .ssh/authorized_keys
+    AllowTcpForwarding no
+Match all

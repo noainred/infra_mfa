@@ -1,0 +1,62 @@
+---
+- name: 응답 경로 스크립트
+  ansible.builtin.template:
+    src: bastion-return-route.sh.j2
+    dest: /usr/local/sbin/bastion-return-route
+    mode: "0755"
+  notify: Apply return route
+
+- name: 응답 경로 유닛
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: bastion-return-route.service
+      content: |
+        [Unit]
+        Description=Return MFA SSH traffic through the L4
+        Wants=network-online.target
+        After=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/bastion-return-route
+    # 네트워크 재시작으로 라우트가 사라져도 1분 안에 복구한다
+    - name: bastion-return-route.timer
+      content: |
+        [Unit]
+        Description=Keep the L4 return route in place
+
+        [Timer]
+        OnBootSec=5s
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.name }}" }
+  notify: Apply return route
+
+- name: 느슨한 rp_filter (L4 를 경유한 클라이언트 IP 수용)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-infra-mfa.conf
+    mode: "0644"
+    content: |
+      net.ipv4.conf.all.rp_filter = 2
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.ip_forward = 0
+  register: bastion_sysctl
+
+- name: Sysctl 반영
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-infra-mfa.conf
+  when: bastion_sysctl is changed
+  changed_when: true
+
+- name: 타이머 기동
+  ansible.builtin.systemd_service:
+    name: bastion-return-route.timer
+    state: started
+    enabled: true
+    daemon_reload: true

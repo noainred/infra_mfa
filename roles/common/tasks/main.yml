@@ -1,0 +1,75 @@
+---
+- name: OS 확인
+  ansible.builtin.assert:
+    that: >-
+      (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] == '9')
+      or (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+    fail_msg: "Rocky/RHEL/Alma 9 (권장) 또는 Ubuntu 24.04 만 지원합니다."
+
+- name: 호스트 이름
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+  when: not lab_mode
+
+# DNS 장애가 인증 장애로 번지지 않도록 핵심 이름은 hosts 파일로 고정한다.
+- name: /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} infra_mfa"
+    unsafe_writes: "{{ lab_mode }}"
+    block: |
+      {% for h in groups['all'] | sort %}
+      {{ hostvars[h].node_ip }} {{ h }} {{ h.split('.')[0] }}
+      {% endfor %}
+      {% for n in isilon_nodes %}
+      {{ n.ip }} {{ n.name }}
+      {% endfor %}
+
+- name: 기본 패키지
+  ansible.builtin.package:
+    name: "{{ ['nftables', 'rsyslog'] + (['chrony'] if manage_time else []) }}"
+    state: present
+  when: not common_minimal
+
+- name: 시간 동기화 설정
+  when: manage_time
+  block:
+    - name: Chrony.conf
+      ansible.builtin.template:
+        src: chrony.conf.j2
+        dest: "{{ '/etc/chrony.conf' if ansible_facts['os_family'] == 'RedHat' else '/etc/chrony/chrony.conf' }}"
+        mode: "0644"
+      notify: Restart chrony
+    - name: Chrony 기동
+      ansible.builtin.service:
+        name: "{{ 'chronyd' if ansible_facts['os_family'] == 'RedHat' else 'chrony' }}"
+        state: started
+        enabled: true
+
+- name: 중앙 로그 전송
+  ansible.builtin.template:
+    src: forward.conf.j2
+    dest: /etc/rsyslog.d/60-infra-mfa.conf
+    mode: "0644"
+  when: syslog_target | length > 0 and not common_minimal
+  notify: Restart rsyslog
+
+- name: 중앙 로그 전송 해제
+  ansible.builtin.file:
+    path: /etc/rsyslog.d/60-infra-mfa.conf
+    state: absent
+  when: syslog_target | length == 0 and not common_minimal
+  notify: Restart rsyslog
+
+# bastion 의 sshd 는 bastion 역할이 전부 관리한다.
+- name: IPA/L4 서버 sshd 강화 (키 인증만)
+  ansible.builtin.template:
+    src: sshd-infra.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-infra-mfa.conf
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  when: "'bastion' not in group_names and not common_minimal"
+  notify: Restart sshd
+
+- name: 핸들러 즉시 실행
+  ansible.builtin.meta: flush_handlers

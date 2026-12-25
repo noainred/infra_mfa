@@ -1,0 +1,60 @@
+---
+- name: 사전 점검
+  hosts: all
+  any_errors_fatal: true
+  gather_facts: false
+  tasks:
+    - name: 설정값 검증
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: preflight
+
+- name: 공통 설정
+  hosts: all
+  any_errors_fatal: true
+  become: true
+  roles:
+    - common
+
+- name: FreeIPA 첫 서버
+  hosts: ipa[0]
+  any_errors_fatal: true
+  become: true
+  roles:
+    - ipa_server
+
+- name: FreeIPA 복제 서버
+  hosts: ipa[1:]
+  any_errors_fatal: true
+  become: true
+  serial: 1
+  roles:
+    - ipa_server
+
+- name: FreeIPA 정책 (OTP 강제, 접근 규칙, 복제 토폴로지)
+  hosts: ipa[0]
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: 정책 적용
+      ansible.builtin.include_role:
+        name: ipa_server
+        tasks_from: policy
+
+- name: Bastion
+  hosts: bastion
+  any_errors_fatal: true
+  become: true
+  roles:
+    - bastion
+
+- name: L4
+  hosts: l4
+  any_errors_fatal: true
+  become: true
+  serial: 1
+  roles:
+    - l4
+
+- name: Bastion 사용자
+  ansible.builtin.import_playbook: playbooks/users.yml

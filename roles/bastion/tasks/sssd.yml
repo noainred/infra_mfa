@@ -1,0 +1,27 @@
+---
+- name: SSSD 보안 설정
+  ansible.builtin.template:
+    src: sssd.conf.j2
+    dest: /etc/sssd/conf.d/50-bastion.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart sssd
+
+- name: SSSD 설정 검사
+  ansible.builtin.command: sssctl config-check
+  changed_when: false
+
+- name: 세션 녹화 안내문과 제한
+  ansible.builtin.template:
+    src: tlog-rec-session.conf.j2
+    dest: /etc/tlog/tlog-rec-session.conf
+    mode: "0644"
+
+- name: 유휴 셸 종료
+  ansible.builtin.copy:
+    dest: /etc/profile.d/bastion-timeout.sh
+    mode: "0644"
+    content: |
+      readonly TMOUT={{ shell_idle_timeout }}
+      export TMOUT

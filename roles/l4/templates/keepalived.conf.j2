@@ -1,0 +1,40 @@
+# {{ ansible_managed }}
+global_defs {
+    router_id {{ inventory_hostname.split('.')[0] }}
+    script_user root
+    enable_script_security
+    vrrp_garp_master_refresh 60
+}
+
+vrrp_script haproxy {
+    script "/usr/libexec/keepalived/check_haproxy"
+    interval 2
+    timeout 3
+    fall 2
+    rise 2
+    # 실패하면 FAULT 상태가 되어 VIP 를 내려놓는다
+}
+
+vrrp_instance bastion_vip {
+    state BACKUP
+    # 복구된 노드가 VIP 를 되찾아가면 세션이 한 번 더 끊기므로 그대로 둔다
+    nopreempt
+    interface {{ l4_iface }}
+    virtual_router_id {{ vrrp_router_id }}
+    priority {{ l4_priority }}
+    advert_int 1
+    unicast_src_ip {{ node_ip }}
+{% if l4_peers %}
+    unicast_peer {
+{% for p in l4_peers %}
+        {{ p }}
+{% endfor %}
+    }
+{% endif %}
+    virtual_ipaddress {
+        {{ vip }}/32 dev {{ l4_iface }}
+    }
+    track_script {
+        haproxy
+    }
+}

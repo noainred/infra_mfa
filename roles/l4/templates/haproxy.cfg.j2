@@ -1,0 +1,43 @@
+# {{ ansible_managed }}
+global
+    log /dev/log local0
+    user haproxy
+    group haproxy
+    maxconn 2000
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    option dontlognull
+    timeout connect 5s
+    # 유휴 종료는 bastion 의 TMOUT/ClientAlive 가 담당한다
+    timeout client 12h
+    timeout server 12h
+
+frontend ssh_vip
+    bind {{ vip }}:{{ vip_port }}
+    default_backend bastions
+
+backend bastions
+    # 두 L4 가 같은 클라이언트를 같은 bastion 으로 보낸다
+    balance source
+    hash-type consistent
+    # 클라이언트 IP 보존 (TPROXY)
+    source 0.0.0.0 usesrc clientip
+    option tcp-check
+    tcp-check expect rstring ^SSH-2\.0-
+    default-server inter 3s fall 2 rise 2 on-marked-down shutdown-sessions
+{% for h in groups['bastion'] %}
+    server {{ h.split('.')[0] }} {{ hostvars[h].node_ip }}:{{ bastion_mfa_port }} check
+{% endfor %}
+
+frontend local_health
+    mode http
+    option httplog
+    no log
+    bind 127.0.0.1:8404
+    acl no_bastion nbsrv(bastions) eq 0
+    http-request return status 503 if no_bastion
+    http-request return status 200 if { path /healthz }
+    http-request deny

@@ -1,0 +1,65 @@
+---
+- name: Kinit
+  ansible.builtin.include_tasks: kinit.yml
+
+- name: 정책
+  environment: "{{ ipa_env }}"
+  block:
+    # admin 은 IPA 서버 관리/복제 설치에 필요하므로 비밀번호 방식 유지.
+    # bastion 로그인은 HBAC 와 authentication indicator 로 막힌다.
+    - name: OTP 전역 강제와 비밀번호 정책
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: >-
+        ipa_cmd.rc != 0
+        and 'no modifications to be performed' not in ipa_cmd.stderr
+        and 'already contains' not in ipa_cmd.stderr
+      loop:
+        - [ipa, user-mod, admin, --user-auth-type=password]
+        - [ipa, config-mod, --user-auth-type=otp]
+        - [ipa, config-mod, --addattr, ipaConfigString=EnforceLDAPOTP]
+        - [ipa, pwpolicy-mod, --minlength=12, --minclasses=3, --history=5, --maxfail=5, --failinterval=600, --lockouttime=900]
+
+    - name: 그룹과 HBAC 규칙
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: >-
+        ipa_cmd.rc != 0
+        and 'already exists' not in ipa_cmd.stderr
+        and 'already a member' not in ipa_cmd.stdout
+        and 'no modifications to be performed' not in ipa_cmd.stderr
+        and 'already disabled' not in ipa_cmd.stderr
+      loop:
+        - [ipa, group-add, "{{ ipa_bastion_group }}", "--desc=SSH bastion users"]
+        - [ipa, hostgroup-add, "{{ ipa_bastion_hostgroup }}", "--desc=Isilon bastions"]
+        - [ipa, hbacrule-add, bastion-ssh, "--desc=MFA bastion login"]
+        - [ipa, hbacrule-add-user, bastion-ssh, "--groups={{ ipa_bastion_group }}"]
+        - [ipa, hbacrule-add-host, bastion-ssh, "--hostgroups={{ ipa_bastion_hostgroup }}"]
+        - [ipa, hbacrule-add-service, bastion-ssh, --hbacsvcs=sshd, --hbacsvcs=systemd-user]
+        - [ipa, hbacrule-disable, allow_all]
+
+    # 설치 직후 토폴로지는 ipa1 중심의 별 모양이라 ipa1 이 죽으면 나머지끼리 복제가 끊긴다.
+    - name: 복제 서버 간 직접 연결 (ring)
+      ansible.builtin.command:
+        argv:
+          - ipa
+          - topologysegment-add
+          - "{{ item.0 }}"
+          - "{{ groups['ipa'][1].split('.')[0] }}-to-{{ groups['ipa'][2].split('.')[0] }}"
+          - "--leftnode={{ groups['ipa'][1] }}"
+          - "--rightnode={{ groups['ipa'][2] }}"
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already exist' not in ipa_cmd.stderr
+      loop: "{{ ['domain', 'ca'] | zip | list }}"
+      when: groups['ipa'] | length >= 3
+  always:
+    - name: 티켓 폐기
+      ansible.builtin.command: kdestroy
+      environment: "{{ ipa_env }}"
+      changed_when: false
+      failed_when: false

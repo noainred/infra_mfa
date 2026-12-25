@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# 로그 서버가 끊겨도 디스크 큐에 쌓았다가 재전송한다.
+*.* action(type="omfwd" target="{{ syslog_target }}" port="{{ syslog_port }}" protocol="tcp"
+           queue.type="LinkedList" queue.filename="infra_mfa_fwd" queue.maxDiskSpace="2g"
+           queue.saveOnShutdown="on" action.resumeRetryCount="-1")

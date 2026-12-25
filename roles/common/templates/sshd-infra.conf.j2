@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+{% if 'l4' in group_names %}
+# VIP:{{ vip_port }} 는 HAProxy 가 사용하므로 자기 IP 에서만 대기한다
+ListenAddress {{ node_ip }}
+{% endif %}
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowUsers {{ ansible_user }}

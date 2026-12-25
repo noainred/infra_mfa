@@ -1,0 +1,68 @@
+---
+- name: Kinit
+  ansible.builtin.include_tasks: kinit.yml
+
+- name: 사용자
+  environment: "{{ ipa_env }}"
+  block:
+    - name: 사용자 생성
+      ansible.builtin.command:
+        argv: [ipa, user-add, "{{ item.name }}", "--first={{ item.first }}", "--last={{ item.last }}", --shell=/bin/bash]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already exists' not in ipa_cmd.stderr
+      loop: "{{ ipa_users_present }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    # 목록이 비면 --sshpubkey= 로 기존 키를 모두 지운다
+    - name: SSH 공개키와 OTP 방식
+      ansible.builtin.command:
+        argv: "{{ ['ipa', 'user-mod', item.name, '--user-auth-type=otp'] + ((item.ssh_public_keys or ['']) | map('regex_replace', '^', '--sshpubkey=') | list) }}"
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'no modifications to be performed' not in ipa_cmd.stderr
+      loop: "{{ ipa_users_present }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: 계정 활성화
+      ansible.builtin.command:
+        argv: [ipa, user-enable, "{{ item.name }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already enabled' not in ipa_cmd.stderr
+      loop: "{{ ipa_users_present }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: 그룹 추가
+      ansible.builtin.command:
+        argv: [ipa, group-add-member, "{{ ipa_bastion_group }}", "--users={{ item.name }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already a member' not in ipa_cmd.stdout
+      loop: "{{ ipa_users_present }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    # 삭제하지 않고 비활성화한다. 침해 조사 때 계정 이력이 필요하다.
+    - name: 퇴사자 등 비활성화
+      ansible.builtin.command:
+        argv: [ipa, user-disable, "{{ item.name }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'already disabled' not in ipa_cmd.stderr and 'user not found' not in ipa_cmd.stderr
+      loop: "{{ ipa_users_absent }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: 비활성화 사용자 그룹 제외
+      ansible.builtin.command:
+        argv: [ipa, group-remove-member, "{{ ipa_bastion_group }}", "--users={{ item.name }}"]
+      register: ipa_cmd
+      changed_when: ipa_cmd.rc == 0
+      failed_when: ipa_cmd.rc != 0 and 'not a member' not in ipa_cmd.stdout and 'no such entry' not in ipa_cmd.stdout
+      loop: "{{ ipa_users_absent }}"
+      loop_control: { label: "{{ item.name }}" }
+  always:
+    - name: 티켓 폐기
+      ansible.builtin.command: kdestroy
+      environment: "{{ ipa_env }}"
+      changed_when: false
+      failed_when: false

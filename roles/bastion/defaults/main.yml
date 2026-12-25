@@ -1,0 +1,10 @@
+---
+bastion_lb_ips: "{{ l4_external_health_sources if l4_mode == 'external' else groups['l4'] | map('extract', hostvars, 'node_ip') | list }}"
+bastion_return_gw: "{{ l4_external_gateway if l4_mode == 'external' else vip }}"
+bastion_hostkey: /etc/ssh/ssh_host_bastion_ed25519_key
+# bastion 마다 서로 다른 IPA 서버를 우선 사용하고, 장애 시 나머지로 넘어간다
+bastion_ipa_offset: "{{ groups['bastion'].index(inventory_hostname) % (groups['ipa'] | length) }}"
+bastion_ipa_servers: "{{ groups['ipa'][bastion_ipa_offset | int:] + groups['ipa'][:bastion_ipa_offset | int] }}"
+bastion_pkgs:
+  RedHat: [ipa-client, sssd-tools, tlog, openssh-server, openssh-clients, policycoreutils-python-utils, oddjob-mkhomedir, iproute]
+  Debian: [freeipa-client, sssd-tools, tlog, openssh-server, openssh-client, iproute2]

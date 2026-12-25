@@ -1,0 +1,28 @@
+---
+- name: 패키지
+  ansible.builtin.package:
+    name: "{{ bastion_pkgs[ansible_facts['os_family']] }}"
+    state: present
+
+- name: IPA 등록
+  ansible.builtin.include_tasks: enroll.yml
+
+- name: SSSD, 세션 녹화
+  ansible.builtin.include_tasks: sssd.yml
+
+- name: L4 응답 경로
+  ansible.builtin.include_tasks: route.yml
+
+- name: 공용 호스트 키
+  ansible.builtin.include_tasks: hostkey.yml
+
+- name: Sshd
+  ansible.builtin.include_tasks: sshd.yml
+
+- name: 방화벽
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: firewall
+  vars:
+    fw_role: bastion
+  when: manage_firewall

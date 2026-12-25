@@ -1,0 +1,5 @@
+---
+# tests/lab 전용. 운영에서는 켜지 않는다.
+lab_mode: false
+# 랩의 FreeIPA 컨테이너에는 rsyslog/sshd/nftables 가 없다
+common_minimal: "{{ lab_mode and 'ipa' in group_names }}"

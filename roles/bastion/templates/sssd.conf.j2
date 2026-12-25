@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+[domain/{{ ipa_domain }}]
+ipa_server = {{ bastion_ipa_servers | join(', ') }}
+# 자격증명을 캐시하면 IPA 장애 시 OTP 없이 비밀번호만으로 로그인된다. 반드시 끈다.
+cache_credentials = False
+krb5_store_password_if_offline = False
+# host 티켓을 받아 검증한다. authentication indicator(otp) 강제의 전제조건.
+krb5_validate = True
+# 계정 비활성화가 빨리 반영되도록
+entry_cache_timeout = 60
+ipa_hbac_refresh = 5
+dns_discovery_domain = invalid
+dyndns_update = False
+
+[session_recording]
+scope = all
+
+[pam]
+offline_credentials_expiration = 1
+pam_verbosity = 1

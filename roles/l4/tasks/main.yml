@@ -1,0 +1,113 @@
+---
+- name: 패키지
+  ansible.builtin.package:
+    name: [haproxy, keepalived, "{{ 'iproute' if ansible_facts['os_family'] == 'RedHat' else 'iproute2' }}"]
+    state: present
+
+- name: Sysctl
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-infra-mfa.conf
+    mode: "0644"
+    content: |
+      # 대기 노드도 VIP 로 HAProxy 를 미리 띄워 둔다
+      net.ipv4.ip_nonlocal_bind = 1
+      net.ipv4.conf.all.rp_filter = 2
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+  register: l4_sysctl
+
+- name: Sysctl 반영
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-infra-mfa.conf
+  when: l4_sysctl is changed
+  changed_when: true
+
+- name: TPROXY 라우트 유닛
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/l4-tproxy-route.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Deliver transparent-proxy replies to HAProxy
+      After=network-pre.target
+      Before=haproxy.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'ip route replace local 0.0.0.0/0 dev lo table 2222; ip rule show | grep -q "^21000:" || ip rule add pref 21000 fwmark 0x1 lookup 2222'
+      ExecStop=/bin/sh -c 'ip rule del pref 21000; ip route flush table 2222'
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Apply tproxy route
+
+- name: TPROXY 라우트 기동
+  ansible.builtin.systemd_service:
+    name: l4-tproxy-route.service
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: 방화벽
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: firewall
+  vars:
+    fw_role: l4
+  when: manage_firewall
+
+- name: SELinux 허용
+  when: ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+  block:
+    - name: 현재 값
+      ansible.builtin.command: getsebool haproxy_connect_any
+      register: l4_sebool
+      changed_when: false
+    - name: HAProxy 가 bastion 포트로 접속하도록 허용
+      ansible.builtin.command: setsebool -P haproxy_connect_any on
+      changed_when: true
+      when: "'--> on' not in l4_sebool.stdout"
+
+- name: HAProxy 설정
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: /usr/sbin/haproxy -c -f %s
+  notify: Reload haproxy
+
+- name: HAProxy 기동
+  ansible.builtin.service:
+    name: haproxy
+    state: started
+    enabled: true
+
+- name: 헬스체크 스크립트 디렉터리
+  ansible.builtin.file:
+    path: /usr/libexec/keepalived
+    state: directory
+    mode: "0755"
+
+- name: 헬스체크 스크립트
+  ansible.builtin.copy:
+    src: check_haproxy
+    dest: /usr/libexec/keepalived/check_haproxy
+    mode: "0755"
+
+- name: Keepalived 설정
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0640"
+    validate: /usr/sbin/keepalived -t -f %s
+  notify: Restart keepalived
+
+- name: Keepalived 기동
+  ansible.builtin.service:
+    name: keepalived
+    state: started
+    enabled: true
+
+# serial: 1 이므로 여기서 반영을 마쳐야 두 L4 가 동시에 재시작되지 않는다.
+- name: 핸들러 즉시 실행
+  ansible.builtin.meta: flush_handlers

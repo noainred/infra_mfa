@@ -1,0 +1,44 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+table inet infra_mfa
+delete table inet infra_mfa
+table inet infra_mfa {
+  set clients { type ipv4_addr; flags interval; auto-merge; elements = { {{ allowed_client_cidrs | join(', ') }} } }
+  set mgmt { type ipv4_addr; flags interval; auto-merge; elements = { {{ mgmt_cidrs | join(', ') }} } }
+  set l4 { type ipv4_addr; elements = { {{ bastion_lb_ips | join(', ') }} } }
+  set ipa { type ipv4_addr; elements = { {{ groups['ipa'] | map('extract', hostvars, 'node_ip') | join(', ') }} } }
+  set isilon { type ipv4_addr; elements = { {{ isilon_nodes | map(attribute='ip') | join(', ') }} } }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    tcp dport {{ bastion_mfa_port }} ip saddr @clients accept
+    tcp dport {{ bastion_mfa_port }} ip saddr @l4 accept
+    tcp dport 22 ip saddr @mgmt accept
+    limit rate 5/minute log prefix "infra-mfa-drop: "
+  }
+
+  # bastion 이 뚫려도 다른 서버로 퍼지는 발판이 되지 않게 나가는 곳도 제한한다.
+  chain output {
+    type filter hook output priority filter; policy drop;
+    oif lo accept
+    ct state established,related accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    ip daddr @isilon tcp dport { {{ [isilon_ssh_port, isilon_webui_port] | unique | join(', ') }} } ct state new log prefix "isilon-access: " flags skuid accept
+    ip daddr @ipa tcp dport { 80, 88, 389, 443, 464, 636 } accept
+    ip daddr @ipa udp dport { 88, 464 } accept
+{% if dns_servers %}
+    ip daddr { {{ dns_servers | join(', ') }} } meta l4proto { tcp, udp } th dport 53 accept
+{% endif %}
+    udp dport 123 accept
+{% if syslog_target %}
+    ip daddr {{ syslog_target }} tcp dport {{ syslog_port }} accept
+{% endif %}
+    meta skuid 0 tcp dport { 80, 443 } accept
+    limit rate 5/minute log prefix "infra-mfa-out-drop: " flags skuid
+    reject
+  }
+}

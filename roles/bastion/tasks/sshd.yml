@@ -1,0 +1,66 @@
+---
+- name: Sshd PAM
+  ansible.builtin.template:
+    src: pam-sshd.j2
+    dest: /etc/pam.d/sshd
+    mode: "0644"
+
+- name: SELinux 에 MFA 포트 등록
+  when: ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+  block:
+    - name: 등록된 포트
+      ansible.builtin.command: semanage port -l
+      register: bastion_seports
+      changed_when: false
+    - name: 포트 추가
+      ansible.builtin.command: "semanage port -a -t ssh_port_t -p tcp {{ bastion_mfa_port }}"
+      changed_when: true
+      when: bastion_seports.stdout is not search('ssh_port_t\\s+tcp\\s.*\\b' ~ bastion_mfa_port ~ '\\b')
+
+- name: Isilon 호스트 키 고정
+  ansible.builtin.template:
+    src: ssh_known_hosts.j2
+    dest: /etc/ssh/ssh_known_hosts
+    mode: "0644"
+
+- name: Isilon 접속 클라이언트 설정
+  ansible.builtin.template:
+    src: ssh-client.conf.j2
+    dest: /etc/ssh/ssh_config.d/00-isilon.conf
+    mode: "0644"
+
+- name: Sshd 설정
+  ansible.builtin.template:
+    src: sshd-bastion.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-bastion.conf
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Restart sshd
+
+# 다른 drop-in 이나 기본 설정이 우리 값을 덮어쓰지 않았는지 실제 적용값으로 확인한다.
+- name: 일반 사용자에게 적용될 sshd 값
+  ansible.builtin.command: "/usr/sbin/sshd -T -C user=nobody,host=x,addr={{ item.addr }},laddr={{ node_ip }},lport={{ item.port }}"
+  register: bastion_sshd_t
+  changed_when: false
+  loop:
+    - { addr: 198.51.100.1, port: "{{ bastion_mfa_port }}" }
+    - { addr: "{{ mgmt_cidrs[0] | regex_replace('/.*', '') }}", port: 22 }
+  loop_control: { label: "port {{ item.port }}" }
+
+- name: MFA 강제 확인
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - "'authenticationmethods publickey,keyboard-interactive:pam' in item.stdout_lines"
+      - "'passwordauthentication no' in item.stdout_lines"
+      - "'permitrootlogin no' in item.stdout_lines"
+      - "'usepam yes' in item.stdout_lines"
+      - "'authorizedkeysfile none' in item.stdout_lines"
+      - "'allowagentforwarding no' in item.stdout_lines"
+      - "'gssapiauthentication no' in item.stdout_lines"
+    fail_msg: "sshd 의 실제 적용값이 MFA 정책과 다릅니다. /etc/ssh/sshd_config 를 확인하세요. sshd 는 재시작하지 않았습니다."
+  loop: "{{ bastion_sshd_t.results }}"
+  loop_control: { label: "port {{ item.item.port }}" }
+
+- name: 핸들러 즉시 실행
+  ansible.builtin.meta: flush_handlers

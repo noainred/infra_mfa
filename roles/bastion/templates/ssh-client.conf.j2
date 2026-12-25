@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+{% for n in isilon_nodes %}
+Host {{ n.name }} {{ n.ip }}
+    HostName {{ n.ip }}
+    HostKeyAlias {{ n.ip }}
+    Port {{ isilon_ssh_port }}
+    StrictHostKeyChecking {{ 'yes' if n.ssh_host_keys | default([]) | length > 0 else 'ask' }}
+    # bastion 에 Isilon 용 개인키를 두지 않는다
+    PubkeyAuthentication no
+{% endfor %}

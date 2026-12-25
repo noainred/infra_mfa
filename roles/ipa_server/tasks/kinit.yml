@@ -1,0 +1,8 @@
+---
+- name: 관리자 티켓
+  ansible.builtin.command:
+    cmd: kinit admin
+    stdin: "{{ ipa_admin_password }}"
+  environment: "{{ ipa_env }}"
+  no_log: true
+  changed_when: false

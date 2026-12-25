@@ -1,0 +1,5 @@
+---
+# cp vault.example.yml vault.yml 후 값을 바꾸고 `ansible-vault encrypt` 로 암호화한다.
+# 이 example 파일은 Ansible 이 함께 읽지만 vault.yml 이 뒤에 로드되어 덮어쓴다.
+vault_ipa_admin_password: ""
+vault_ipa_ds_password: ""

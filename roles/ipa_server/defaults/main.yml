@@ -1,0 +1,16 @@
+---
+# tests/lab 전용. 운영에서는 켜지 않는다.
+lab_mode: false
+ipa_admin_password: "{{ vault_ipa_admin_password }}"
+ipa_ds_password: "{{ vault_ipa_ds_password }}"
+ipa_primary: "{{ groups['ipa'][0] }}"
+ipa_bastion_group: bastion-users
+ipa_bastion_hostgroup: bastion-hosts
+# ipa CLI 를 별도 ccache 로 실행해 다른 세션에 영향을 주지 않는다
+ipa_env:
+  KRB5CCNAME: "FILE:/run/infra-mfa-admin.ccache"
+  LC_ALL: C.UTF-8
+ipa_users_absent: "{{ bastion_users | selectattr('state', 'defined') | selectattr('state', 'equalto', 'absent') | list }}"
+ipa_users_present: "{{ bastion_users | reject('in', ipa_users_absent) | list }}"
+# 예: 방화벽 특성상 설치 전 포트 검사가 불가능하면 ['--skip-conncheck']
+ipa_replica_extra_args: []

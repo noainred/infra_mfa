@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+{% for n in isilon_nodes %}
+{% for k in n.ssh_host_keys | default([]) %}
+{{ n.name }},{{ n.ip }} {{ k }}
+{% endfor %}
+{% endfor %}

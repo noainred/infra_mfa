@@ -1,0 +1,24 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# L4 는 클라이언트 IP 를 그대로 보존해 전달한다. 응답이 L4 를 건너뛰면 연결이 깨지므로
+# MFA 포트에서 나가는 응답만 L4 로 되돌린다.
+set -euo pipefail
+dev=$(ip -o -4 addr show | awk '$4 ~ "^{{ node_ip | replace('.', '[.]') }}/" {print $2; exit}')
+[[ -n $dev ]] || { echo "{{ node_ip }} 가 설정된 인터페이스가 없습니다" >&2; exit 1; }
+ip route replace default via {{ bastion_return_gw }} dev "$dev" onlink table 2222
+# 1분마다 실행되므로 값이 다를 때만 바꾼다 (L4 IP 변경 시 옛 규칙 교체)
+want() {
+  local pref=$1; shift
+  ip rule show pref "$pref" | grep -qF -- "$*" && return
+  while ip rule del pref "$pref" 2>/dev/null; do :; done
+  ip rule add pref "$pref" "$@"
+}
+# L4 헬스체크 응답은 직접 돌려준다
+{% for ip in bastion_lb_ips %}
+want {{ 21000 + loop.index }} to {{ ip }} ipproto tcp sport {{ bastion_mfa_port }} lookup main
+{% endfor %}
+want 21100 ipproto tcp sport {{ bastion_mfa_port }} lookup 2222
+# 줄어든 L4 의 남은 규칙 제거
+for pref in $(ip rule show | awk -F: '$1 > {{ 21000 + bastion_lb_ips | length }} && $1 < 21100 {print $1}'); do
+  ip rule del pref "$pref"
+done

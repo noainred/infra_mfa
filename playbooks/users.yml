@@ -1,0 +1,10 @@
+---
+- name: Bastion 사용자 동기화
+  hosts: ipa[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: 사용자 적용
+      ansible.builtin.include_role:
+        name: ipa_server
+        tasks_from: users

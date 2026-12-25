@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+# 키보드 인증은 SSSD(IPA) 만 사용한다. 로컬 비밀번호로는 통과할 수 없다.
+auth       required     pam_sss.so
+account    required     pam_nologin.so
+account    sufficient   pam_localuser.so
+account    required     pam_sss.so
+password   required     pam_sss.so
+{% if ansible_facts['os_family'] == 'RedHat' %}
+session    required     pam_selinux.so close
+session    required     pam_loginuid.so
+session    required     pam_selinux.so open env_params
+session    required     pam_namespace.so
+session    optional     pam_keyinit.so force revoke
+session    include      password-auth
+{% else %}
+session    required     pam_loginuid.so
+session    optional     pam_keyinit.so force revoke
+session    required     pam_mkhomedir.so umask=0077
+session    include      common-session
+session    required     pam_limits.so
+{% endif %}

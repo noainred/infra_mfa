@@ -1,0 +1,66 @@
+---
+# 호출하는 역할이 fw_role 을 넘긴다. 기존 다른 테이블은 건드리지 않는다.
+- name: Ansible 접속 출발지 확인
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      # sudo 가 SSH_CONNECTION 을 지우므로 커널의 실제 SSH 세션에서 찾는다
+      ss -Htn state established "( sport = :22 )" | awk '{print $4}' | sed 's/^\[::ffff://; s/\]//; s/:[0-9]*$//' | sort -u
+    executable: /bin/bash
+  register: fw_ssh_peers
+  changed_when: false
+
+- name: 방화벽 적용 시 Ansible 접속이 끊기지 않는지 확인
+  ansible.builtin.assert:
+    that: fw_ssh_peers.stdout_lines | select('in_any_cidr', mgmt_cidrs) | list | length > 0
+    fail_msg: >-
+      현재 SSH 접속 출발지 {{ fw_ssh_peers.stdout_lines }} 가 mgmt_cidrs {{ mgmt_cidrs }} 에 없습니다.
+      그대로 적용하면 서버에 접속할 수 없게 되므로 중단합니다.
+  when: ansible_facts['env'] is defined and ansible_connection | default('ssh') == 'ssh'
+
+- name: 방화벽 규칙 파일
+  ansible.builtin.template:
+    src: "{{ role_path }}/../{{ fw_role }}/templates/{{ fw_role }}.nft.j2"
+    dest: /etc/nftables-infra-mfa.nft
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Reload infra firewall
+
+- name: 방화벽 서비스 유닛
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/infra-mfa-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=infra_mfa nftables rules
+      Before=network-pre.target
+      Wants=network-pre.target
+      After=nftables.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables-infra-mfa.nft
+      ExecReload=/usr/sbin/nft -f /etc/nftables-infra-mfa.nft
+
+      [Install]
+      WantedBy=multi-user.target
+
+# firewalld 와 함께 쓰면 규칙이 두 곳으로 나뉘어 추적이 어렵다.
+- name: 설치된 서비스 확인
+  ansible.builtin.service_facts:
+
+- name: 다른 방화벽 관리자 중지
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [firewalld.service, ufw.service]
+  when: ansible_facts['services'][item] is defined and ansible_facts['services'][item].status not in ['not-found', 'masked']
+
+- name: 방화벽 기동
+  ansible.builtin.systemd_service:
+    name: infra-mfa-firewall.service
+    state: started
+    enabled: true
+    daemon_reload: true

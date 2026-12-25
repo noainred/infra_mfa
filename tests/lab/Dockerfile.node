@@ -1,0 +1,12 @@
+# bastion / L4 / 가짜 Isilon / 클라이언트용 테스트 노드 (Ubuntu 24.04 + systemd)
+FROM ubuntu:24.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      systemd systemd-sysv dbus openssh-server openssh-client sudo python3 python3-apt iproute2 nftables procps \
+      haproxy keepalived freeipa-client sssd-ipa sssd-tools libpam-sss libnss-sss tlog rsyslog \
+      sshpass oathtool expect curl netcat-openbsd iputils-ping \
+ && systemctl mask systemd-resolved systemd-networkd apt-daily.timer apt-daily-upgrade.timer getty.target console-getty.service \
+ && systemctl disable haproxy keepalived sssd \
+ && useradd -m -s /bin/bash ansible && install -d -m700 -o ansible -g ansible /home/ansible/.ssh \
+ && echo 'ansible ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ansible
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

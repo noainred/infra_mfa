@@ -1,0 +1,38 @@
+---
+# 어느 bastion 에 붙어도 같은 지문이 보여야 사용자가 경고를 무시하는 습관이 생기지 않는다.
+- name: 기존 키 읽기
+  ansible.builtin.command: "cat {{ bastion_hostkey }}"
+  register: bastion_key
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: 전체 bastion 이 함께 실행 중인지 확인
+  ansible.builtin.assert:
+    that: bastion_key.rc == 0 or groups['bastion'] | difference(ansible_play_hosts) | length == 0
+    fail_msg: "이 노드에 공용 호스트 키가 없습니다. --limit 없이 bastion 전체를 대상으로 실행하세요."
+
+- name: 최초 키 생성
+  ansible.builtin.command:
+    cmd: "ssh-keygen -q -t ed25519 -N '' -C bastion -f {{ bastion_hostkey }}"
+    creates: "{{ bastion_hostkey }}"
+  when:
+    - inventory_hostname == ansible_play_hosts[0]
+    - ansible_play_hosts | map('extract', hostvars) | selectattr('bastion_key.rc', 'equalto', 0) | list | length == 0
+
+- name: 생성된 키 읽기
+  ansible.builtin.command: "cat {{ bastion_hostkey }}"
+  register: bastion_key_after
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: 키 배포
+  ansible.builtin.copy:
+    dest: "{{ bastion_hostkey }}"
+    content: "{{ (ansible_play_hosts | map('extract', hostvars) | selectattr('bastion_key_after.rc', 'equalto', 0) | first).bastion_key_after.stdout }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart sshd
