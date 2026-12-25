@@ -20,8 +20,22 @@ code() { # 사용자 -> 전역 OTP 에 새 코드
   OTP=$(docker exec mfalab-client oathtool --totp -b -N "@$((s*30))" "${secret[$1]}")
 }
 
+# OpenSSH 9.8+ 는 인증 실패가 잦은 IP 를 잠시 차단한다(PerSourcePenalties). 거부 테스트가 이 차단
+# 때문에 통과하거나, 정상 로그인이 실패하지 않도록 인증 단계 전에 끊기면 풀릴 때까지 다시 시도한다.
+penalized() { grep -qE 'Connection (closed|reset) by 172.30.0.30|kex_exchange' <<<"$1" && ! grep -qE 'Factor:|[Pp]assword:|Permission denied' <<<"$1"; }
+unpenalized() { # 명령...
+  local o t=$(( $(date +%s) + 100 ))
+  while o=$("$@" 2>&1); penalized "$o" && (( $(date +%s) < t )); do sleep 4; done
+  printf '%s\n' "$o"
+}
+# 인증 단계까지 가서 거부됐는지 확인한다. 접속 자체가 안 된 것은 통과로 치지 않는다.
+denied() {
+  if grep -qE '^LOGIN-OK|EXPECT-TIMEOUT' <<<"$2" || ! grep -qE 'Permission denied|Factor:' <<<"$2"; then bad "$1" "$2"; else ok "$1"; fi
+}
+
 # login <컨테이너> <사용자> <비밀번호> <OTP> <원격 명령> [ssh 옵션...]
-login() {
+login() { unpenalized login_once "$@"; }
+login_once() {
   local c=$1 u=$2 p=$3 o=$4 cmd=$5; shift 5
   docker exec -i -e P="$p" -e O="$o" -e O2="${OTP2:-}" -e NP="$USERPW" "mfalab-$c" timeout 70 expect -f - -- "$u" "$cmd" "$@" <<'X'
 set timeout 60
@@ -79,12 +93,12 @@ X
 
 t_auth() {
   unlock hong
-  out=$(login client hong "$USERPW" 000000 'echo LOGIN-OK' $KEY);     hasnt "틀린 OTP 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
-  out=$(login client hong "$USERPW" "" 'echo LOGIN-OK' $KEY);         hasnt "OTP 없이 비밀번호만 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
-  code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK' -o PubkeyAuthentication=no); hasnt "공개키 없이 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
+  out=$(login client hong "$USERPW" 000000 'echo LOGIN-OK' $KEY);     denied "틀린 OTP 거부" "$out"
+  out=$(login client hong "$USERPW" "" 'echo LOGIN-OK' $KEY);         denied "OTP 없이 비밀번호만 거부" "$out"
+  code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK' -o PubkeyAuthentication=no); denied "공개키 없이 거부" "$out"
   code hong; local used=$OTP; unlock hong
   out=$(login client hong "$USERPW" "$used" 'echo LOGIN-OK' $KEY);    has "정상 로그인" "$out" '^LOGIN-OK'
-  out=$(login client hong "$USERPW" "$used" 'echo LOGIN-OK' $KEY);    hasnt "사용한 OTP 재사용 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
+  out=$(login client hong "$USERPW" "$used" 'echo LOGIN-OK' $KEY);    denied "사용한 OTP 재사용 거부" "$out"
   # 같은 OTP 를 다른 IPA 서버에 바로 재사용 (복제 지연 창)
   code hong; unlock hong
   local bind='ldapwhoami -x -H ldap://HOST -ZZ -D uid=hong,cn=users,cn=accounts,dc=infra,dc=example,dc=com -w PW 2>&1'
@@ -97,12 +111,12 @@ t_auth() {
   # 대조군: 비밀번호 자체는 맞다는 것을 확인해야 거부가 의미 있다
   ipa1 "ipa user-mod nokim --user-auth-type=password >/dev/null; echo '$USERPW' | KRB5CCNAME=MEMORY: kinit nokim >/dev/null 2>&1 && echo PWOK; ipa user-mod nokim --user-auth-type=otp >/dev/null" | grep -q PWOK && ok "(대조) nokim 비밀번호 유효" || bad "(대조) nokim 비밀번호 유효"
   out=$(ipa1 "ipa user-mod nokim --user-auth-type=password >/dev/null"; login client nokim "$USERPW" "" 'echo LOGIN-OK' $KEY; ipa1 "ipa user-mod nokim --user-auth-type=otp >/dev/null")
-  hasnt "사용자 인증 방식이 password 로 바뀌어도 bastion 은 거부 (indicator)" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
-  out=$(login client nokim "$USERPW" "" 'echo LOGIN-OK' $KEY);        hasnt "토큰 미발급 사용자는 비밀번호로 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
-  out=$(login client admin "$ADMINPW" "" 'echo LOGIN-OK' $KEY);       hasnt "IPA admin 로그인 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
+  denied "사용자 인증 방식이 password 로 바뀌어도 bastion 은 거부 (indicator)" "$out"
+  out=$(login client nokim "$USERPW" "" 'echo LOGIN-OK' $KEY);        denied "토큰 미발급 사용자는 비밀번호로 거부" "$out"
+  out=$(login client admin "$ADMINPW" "" 'echo LOGIN-OK' $KEY);       denied "IPA admin 로그인 거부" "$out"
   docker cp -q "$work/ansible_key" mfalab-client:/root/ansible_key; dx client chown root:root /root/ansible_key
-  out=$(dx client ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /root/ansible_key ansible@$VIP 'echo LOGIN-OK' 2>&1)
-  hasnt "관리용(ansible) 키로 VIP 로그인 거부" "$out" 'LOGIN-OK'
+  out=$(unpenalized dx client ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /root/ansible_key ansible@$VIP 'echo LOGIN-OK' 2>&1)
+  denied "관리용(ansible) 키로 VIP 로그인 거부" "$out"
 }
 
 t_net() {
@@ -121,7 +135,12 @@ t_isilon() {
   sleep 2
   has "세션 화면이 중앙 로그에 기록" "$(dx siem grep -a tlog /var/log/siem.log | tail -20)" 'MARK-42'
   code hong
-  docker exec -i -e P="$USERPW" -e O="$OTP" mfalab-client timeout 30 expect -f - >/tmp/fw.$$ 2>&1 <<'X'
+  out=$(unpenalized forward_once)
+  has "WebUI 포트포워딩 동작" "$out" 'WEB:isilon-webui'
+  has "Isilon SSH 로의 터널(녹화 우회) 차단" "$(sed 's/^SSHFWD:[[:space:]]*$/BLOCKED/' <<<"$out" | tr -d '\r')" '^BLOCKED|administratively prohibited'
+}
+forward_once() {
+  docker exec -i -e P="$USERPW" -e O="$OTP" mfalab-client timeout 30 expect -f - <<'X'
 set timeout 15
 spawn -noecho ssh -N -i /root/user_key -L 18080:isilon-1:8080 -L 12222:isilon-1:22 hong@172.30.0.30
 expect -nocase -re {first factor[^\n]*: ?$} { send "$env(P)\r" }
@@ -132,9 +151,6 @@ puts "WEB:$w"
 catch { exec sh -c "timeout 4 nc -w3 127.0.0.1 12222 </dev/null | head -c 20" } r
 puts "SSHFWD:$r"
 X
-  out=$(cat /tmp/fw.$$; rm -f /tmp/fw.$$)
-  has "WebUI 포트포워딩 동작" "$out" 'WEB:isilon-webui'
-  has "Isilon SSH 로의 터널(녹화 우회) 차단" "$(sed 's/^SSHFWD:[[:space:]]*$/BLOCKED/' <<<"$out" | tr -d '\r')" '^BLOCKED|administratively prohibited'
 }
 
 t_ha() {
@@ -168,8 +184,8 @@ t_ipa() {
 t_outage() {
   local n t0
   for n in 1 2 3; do docker network disconnect mfalab "mfalab-ipa$n"; done
-  code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); hasnt "IPA 전체 장애 시 올바른 OTP 도 거부" "$out" '^LOGIN-OK'
-  out=$(login client hong "$USERPW" "" 'echo LOGIN-OK' $KEY); hasnt "IPA 전체 장애 시 비밀번호만으로 거부" "$out" '^LOGIN-OK'
+  code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); denied "IPA 전체 장애 시 올바른 OTP 도 거부" "$out"
+  out=$(login client hong "$USERPW" "" 'echo LOGIN-OK' $KEY); denied "IPA 전체 장애 시 비밀번호만으로 거부" "$out"
   sleep 40
   for n in 1 2 3; do docker network connect --ip "172.30.0.1$n" mfalab "mfalab-ipa$n"; done; t0=$(date +%s)
   while (( $(date +%s) - t0 < 60 )); do
@@ -188,7 +204,7 @@ t_leaver() {
   code $u; out=$(login client $u "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); has "(대조) 퇴사 전 로그인" "$out" '^LOGIN-OK'
   (cd "$here/../.." && ansible-playbook -i "$work/hosts.yml" playbooks/users.yml -e leaver_gone=true >/dev/null 2>&1) || bad "users.yml (absent) 실행"
   sleep 6
-  code $u; out=$(login client $u "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); hasnt "퇴사 처리 직후 로그인 거부" "$out" '^LOGIN-OK|EXPECT-TIMEOUT'
+  code $u; out=$(login client $u "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); denied "퇴사 처리 직후 로그인 거부" "$out"
 }
 
 # bastion 과 L4 를 모두 재부팅해도 손대지 않고 복구돼야 한다

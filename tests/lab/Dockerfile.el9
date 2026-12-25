@@ -1,0 +1,19 @@
+# bastion / L4 용 Rocky 9 노드. 역할이 패키지를 직접 설치하는지 보기 위해 최소한만 넣는다.
+FROM rockylinux/rockylinux:9-ubi-init
+# mirrors.rockylinux.org 없이 dl.rockylinux.org 만 허용된 환경에서도 받을 수 있게 고정
+RUN echo keepcache=1 >> /etc/dnf/dnf.conf && sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#baseurl=http://dl.rockylinux.org/$contentdir|baseurl=https://dl.rockylinux.org/pub/rocky|' /etc/yum.repos.d/rocky*.repo
+RUN --mount=type=secret,id=ca \
+    if [ -s /run/secrets/ca ]; then opt="--setopt=sslcacert=/run/secrets/ca"; fi; \
+    [ -z "$HTTPS_PROXY" ] || opt="$opt --setopt=proxy=$HTTPS_PROXY"; \
+    dnf -y -q $opt install openssh-server sudo python3 iproute procps-ng nmap-ncat iputils createrepo_c \
+ && dnf -y -q $opt install --downloadonly --downloaddir=/opt/rpms \
+      nftables rsyslog ipa-client sssd-tools tlog openssh-server openssh-clients \
+      policycoreutils-python-utils oddjob-mkhomedir iproute haproxy keepalived \
+ && createrepo_c -q /opt/rpms \
+ && sed -i 's/^enabled *= *1/enabled=0/' /etc/yum.repos.d/*.repo \
+ && printf '[lab]\nname=lab\nbaseurl=file:///opt/rpms\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/lab.repo \
+ && useradd -m -s /bin/bash ansible && install -d -m700 -o ansible -g ansible /home/ansible/.ssh \
+ && echo 'ansible ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ansible \
+ && mkdir -p /etc/sysctl.d && systemctl enable sshd && systemctl mask systemd-resolved getty.target console-getty.service
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

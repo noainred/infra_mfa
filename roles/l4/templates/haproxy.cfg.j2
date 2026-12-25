@@ -1,7 +1,7 @@
 # {{ ansible_managed }}
 global
     log /dev/log local0
-{% if l4_haproxy_setcap.rc == 0 %}
+{% if l4_haproxy_unpriv.rc == 124 %}
     user haproxy
     group haproxy
     setcap cap_net_raw

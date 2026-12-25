@@ -1,4 +1,8 @@
 # {{ ansible_managed }}
+[sssd]
+# EL9 은 여기 적힌 것만 띄운다. ssh 가 빠지면 공개키를 찾지 못해 아무도 로그인할 수 없다.
+services = nss, pam, ssh
+
 [domain/{{ ipa_domain }}]
 ipa_server = {{ bastion_ipa_servers | join(', ') }}
 # 자격증명을 캐시하면 IPA 장애 시 OTP 없이 비밀번호만으로 로그인된다. 반드시 끈다.
@@ -20,6 +24,8 @@ entry_cache_timeout = 60
 ipa_hbac_refresh = 5
 dns_discovery_domain = invalid
 dyndns_update = False
+# bastion 은 IPA 의 sudo 규칙을 쓰지 않는다
+sudo_provider = none
 
 [session_recording]
 scope = all

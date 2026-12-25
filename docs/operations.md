@@ -9,6 +9,7 @@
 | 공개키 변경 | `ssh_public_keys` 수정 → `playbooks/users.yml` |
 | 퇴사 | `state: absent` 로 변경 → `playbooks/users.yml`. **목록에서 지우기만 하면 계정이 남습니다** |
 | 잠금 해제 | 5회 실패 시 15분 잠금. 즉시 해제: ipa1 에서 `kinit admin && ipa user-unlock <사용자>` |
+| 로그인 창도 없이 `Connection closed` | 같은 IP 에서 인증 실패가 잇따르면 OpenSSH 9.8 이상이 그 IP 를 15초~10분 차단한 것. 기다렸다 재시도. 여러 사람이 IP 하나(NAT)를 함께 쓰면 같이 차단됨 |
 
 비활성화해도 이미 열린 세션은 유지됩니다. 급하면 각 bastion 에서 `sudo loginctl terminate-user <사용자>` 로 끊습니다.
 

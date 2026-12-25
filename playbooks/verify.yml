@@ -44,6 +44,15 @@
         getent group bastion-users
       changed_when: false
 
+    # sshd 와 같은 방법(nobody 계정)으로 조회한다. 실패하면 아무도 로그인할 수 없다.
+    - name: 사용자 공개키 조회
+      ansible.builtin.shell: |
+        for u in $(getent group bastion-users | cut -d: -f4 | tr ',' ' '); do
+          runuser -u nobody -- /usr/bin/sss_ssh_authorizedkeys "$u" 2>/dev/null | grep -q . && exit 0
+        done
+        echo "bastion-users 중 공개키가 조회되는 사용자가 없습니다 (sssd 의 ssh 서비스 확인)" >&2; exit 1
+      changed_when: false
+
     - name: Isilon SSH 도달
       ansible.builtin.wait_for: { host: "{{ item.ip }}", port: "{{ isilon_ssh_port }}", timeout: 5 }
       loop: "{{ isilon_nodes }}"

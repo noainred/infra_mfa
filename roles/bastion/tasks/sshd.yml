@@ -29,6 +29,13 @@
     dest: /etc/ssh/ssh_config.d/00-isilon.conf
     mode: "0644"
 
+# OpenSSH 9.8+ 는 인증 없이 끊는 접속에 벌점을 주어 차단한다. L4 헬스체크가 여기에 걸린다.
+- name: PerSourcePenalties 지원 여부
+  ansible.builtin.command: "/usr/sbin/sshd -t -o PerSourcePenaltyExemptList={{ bastion_lb_ips | join(',') }}"
+  register: bastion_sshd_penalties
+  changed_when: false
+  failed_when: false
+
 - name: Sshd 설정
   ansible.builtin.template:
     src: sshd-bastion.conf.j2

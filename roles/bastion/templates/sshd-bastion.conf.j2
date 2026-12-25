@@ -44,6 +44,10 @@ LogLevel VERBOSE
 ClientAliveInterval 60
 ClientAliveCountMax 3
 MaxStartups 30:30:100
+{% if bastion_sshd_penalties.rc == 0 %}
+# L4 헬스체크가 벌점으로 차단되면 정상 bastion 이 다운으로 보인다
+PerSourcePenaltyExemptList {{ bastion_lb_ips | join(',') }}
+{% endif %}
 
 # 서버 관리(Ansible) 전용: 관리 대역에서 22번 포트로 직접 올 때만, 키 인증
 Match User {{ ansible_user }} Address {{ mgmt_cidrs | join(',') }} LocalPort 22

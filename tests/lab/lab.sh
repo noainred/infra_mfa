@@ -7,6 +7,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); work=$here/.work
 net=172.30.0
+# bastion/L4 의 OS: el9(기본, Rocky 9) 또는 ubuntu
+node_os=${NODE_OS:-el9}
 declare -A nodes=( [bastion1]=21 [bastion2]=22 [bastion3]=23 [l4a]=31 [l4b]=32
                    [isilon]=50 [siem]=60 [client]=201 [badclient]=202 )
 
@@ -19,6 +21,10 @@ run() { # 이름 IP 이미지 [추가 옵션...]
 up() {
   mkdir -p "$work"
   docker build -q --network host -t mfalab-node -f "$here/Dockerfile.node" "$here"
+  if [[ $node_os == el9 ]]; then
+    local ca=${SSL_CERT_FILE:-/dev/null}
+    docker build -q --network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret id=ca,src="$ca" -t mfalab-el9 -f "$here/Dockerfile.el9" "$here"
+  fi
   docker build -q -t mfalab-ipa -f "$here/Dockerfile.ipa" "$here"
   docker network inspect mfalab >/dev/null 2>&1 || docker network create --subnet $net.0/24 mfalab >/dev/null
   [[ -f $work/ansible_key ]] || ssh-keygen -q -t ed25519 -N '' -f "$work/ansible_key"
@@ -27,7 +33,9 @@ up() {
     docker inspect "mfalab-ipa$i" >/dev/null 2>&1 || run "ipa$i" "1$i" mfalab-ipa
   done
   for n in "${!nodes[@]}"; do
-    docker inspect "mfalab-$n" >/dev/null 2>&1 || run "$n" "${nodes[$n]}" mfalab-node
+    docker inspect "mfalab-$n" >/dev/null 2>&1 || {
+      local img=mfalab-node; [[ $node_os == el9 && $n =~ ^(bastion|l4) ]] && img=mfalab-el9
+      run "$n" "${nodes[$n]}" $img; }
   done
   sleep 5
   for n in "${!nodes[@]}"; do

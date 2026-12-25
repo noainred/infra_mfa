@@ -12,4 +12,10 @@ tests/lab/lab.sh up && tests/lab/lab.sh deploy && tests/lab/test.sh
 tests/lab/lab.sh down
 ```
 
-실제 환경과 다른 점: bastion/L4 는 Ubuntu 24.04 이므로 **SELinux, authselect, EL9 패키지 설치는 검증하지 않습니다.** NTP 와 IPA 서버 방화벽도 끕니다. 비밀번호는 랩 전용입니다.
+bastion/L4 는 Rocky 9 이미지에 역할이 직접 패키지를 설치합니다. `dl.rockylinux.org` 에 접속할 수 없으면 Ubuntu 24.04 로 대신할 수 있습니다.
+
+```bash
+NODE_OS=ubuntu tests/lab/lab.sh up
+```
+
+실제 환경과 다른 점: 컨테이너라서 **SELinux 는 꺼져 있고**, NTP 와 IPA 서버 방화벽도 적용하지 않습니다. 비밀번호는 랩 전용입니다.
