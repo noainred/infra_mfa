@@ -74,7 +74,8 @@ ansible-playbook playbooks/verify.yml --ask-vault-pass
 ssh hong@<VIP>
 ```
 
-`First Factor` 에 비밀번호, `Second Factor` 에 OTP 를 입력합니다. 첫 로그인은 비밀번호 변경까지 진행하고, 변경 뒤 다음 OTP 로 다시 접속합니다.
+`First Factor` 에 비밀번호, `Second Factor` 에 OTP 를 입력합니다. 
+첫 로그인에서는 비밀번호를 바꿔야 합니다. 이때 OTP 를 한 번 더 묻는데, **방금 쓴 코드는 거부되므로 30초쯤 기다렸다가 새 코드**를 입력합니다.
 bastion 에서 `ssh root@isilon-1` 로 Isilon 에 들어갑니다. WebUI 는 아래처럼 연결한 뒤 `https://localhost:8080` 을 엽니다.
 
 ```bash

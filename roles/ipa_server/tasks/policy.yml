@@ -26,7 +26,8 @@
       ansible.builtin.command:
         argv: "{{ item }}"
       register: ipa_cmd
-      changed_when: ipa_cmd.rc == 0
+      # hbacrule-disable 은 이미 꺼져 있어도 성공을 반환한다
+      changed_when: ipa_cmd.rc == 0 and 'hbacrule-disable' not in item
       failed_when: >-
         ipa_cmd.rc != 0
         and 'already exists' not in ipa_cmd.stderr

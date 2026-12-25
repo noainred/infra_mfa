@@ -18,7 +18,7 @@
 |---|---|
 | L4 1대 | 수 초 안에 VIP 이동. **진행 중이던 세션은 끊기고** 재접속 필요. 복구돼도 VIP 는 되돌아가지 않음 |
 | bastion 1~2대 | 그 bastion 의 세션만 끊김. 재접속하면 다른 노드로 연결 |
-| IPA 1~2대 | 다른 IPA 로 자동 전환. 첫 로그인이 몇 초 느릴 수 있음 |
+| IPA 1~2대 | 다른 IPA 로 자동 전환. 서버가 꺼지지 않고 멈춘 상태면 첫 로그인이 최대 1분쯤 걸릴 수 있음 |
 | IPA 전부 | 새 로그인 불가 (의도된 동작. 캐시로 OTP 없이 통과시키지 않음). 아래 비상 접속 사용 |
 
 첫 번째 IPA(ipa1)가 영구 손상되면 나머지에서 `ipa server-del` 과 CA renewal master 이전을 한 뒤, 새 서버를 `ipa` 그룹 **마지막**에 추가합니다.
@@ -39,14 +39,20 @@ IPA `admin` 비밀번호도 마찬가지입니다. IPA WebUI(443)는 `mgmt_cidrs
 세션 화면은 journald 를 거쳐 `syslog_target` 으로 전송됩니다. bastion 이 침해되면 로컬 기록은 믿을 수 없으므로 **반드시 지정**하세요.
 전송은 평문 TCP 입니다. 로그 서버까지 신뢰할 수 없는 구간이 있으면 TLS 를 추가해야 합니다.
 
+사용자별 녹화 목록 (bastion 에서 root 로):
+
 ```bash
-journalctl -t tlog-rec-session -o json-pretty | grep '"MESSAGE"' | grep -o 'rec\\":\\"[^\\]*' | sort -u
+journalctl -t tlog-rec-session -o cat | sed -n 's/.*"rec":"\([^"]*\)","user":"\([^"]*\)".*/\2 \1/p' | sort -u
 ```
+
+위에서 찾은 ID 로 재생:
+
 ```bash
-tlog-play -r journal -M TLOG_REC=<위에서 찾은 rec 값>
+tlog-play -r journal -M TLOG_REC=<ID>
 ```
 
 - 화면 출력만 기록하고 키 입력은 기록하지 않습니다. Isilon 비밀번호가 로그에 남지 않게 하기 위해서입니다.
+- 관리용 `ansible` 계정(로컬 계정)의 세션은 녹화되지 않습니다.
 - WebUI 포워딩의 내용은 기록되지 않습니다. 누가 언제 접속했는지만 커널 로그의 `isilon-access:` (UID 포함)에 남습니다.
 - L4 의 접속 기록은 `bastion-vip:` 로 남습니다.
 

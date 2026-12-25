@@ -68,13 +68,24 @@
       changed_when: true
       when: "'--> on' not in l4_sebool.stdout"
 
+# 클라이언트 IP 로 접속(TPROXY)하려면 CAP_NET_RAW 가 남아 있어야 한다.
+# setcap 을 모르는 구버전 HAProxy 는 권한을 유지할 다른 방법이 없어 root 로 실행한다.
+- name: HAProxy setcap 지원 여부
+  ansible.builtin.shell:
+    cmd: |
+      f=$(mktemp) && printf 'global\n  setcap cap_net_raw\ndefaults\n  timeout client 1s\n  timeout server 1s\n  timeout connect 1s\nlisten x\n  bind 127.0.0.1:8405\n' > "$f"
+      haproxy -c -f "$f" >/dev/null 2>&1; rc=$?; rm -f "$f"; exit $rc
+  register: l4_haproxy_setcap
+  changed_when: false
+  failed_when: false
+
 - name: HAProxy 설정
   ansible.builtin.template:
     src: haproxy.cfg.j2
     dest: /etc/haproxy/haproxy.cfg
     mode: "0644"
     validate: /usr/sbin/haproxy -c -f %s
-  notify: Reload haproxy
+  notify: Restart haproxy
 
 - name: HAProxy 기동
   ansible.builtin.service:

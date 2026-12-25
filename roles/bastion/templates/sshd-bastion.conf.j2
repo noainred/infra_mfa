@@ -16,7 +16,8 @@ PermitRootLogin no
 PermitEmptyPasswords no
 AuthenticationMethods publickey,keyboard-interactive:pam
 MaxAuthTries 4
-LoginGraceTime 60
+# IPA 장애 전환(최대 1분 안팎)과 새 OTP 를 기다리는 시간을 포함한다
+LoginGraceTime 120
 
 # 공개키는 IPA 에서만 읽는다. 사용자가 홈에 백도어 키를 심을 수 없다.
 AuthorizedKeysFile none

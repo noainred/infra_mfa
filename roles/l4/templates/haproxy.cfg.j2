@@ -1,8 +1,14 @@
 # {{ ansible_managed }}
 global
     log /dev/log local0
+{% if l4_haproxy_setcap.rc == 0 %}
     user haproxy
     group haproxy
+    setcap cap_net_raw
+{% else %}
+    user root
+    group root
+{% endif %}
     maxconn 2000
 
 defaults
@@ -27,7 +33,7 @@ backend bastions
     source 0.0.0.0 usesrc clientip
     option tcp-check
     tcp-check expect rstring ^SSH-2\.0-
-    default-server inter 3s fall 2 rise 2 on-marked-down shutdown-sessions
+    default-server inter 5s fastinter 1s fall 2 rise 2 on-marked-down shutdown-sessions
 {% for h in groups['bastion'] %}
     server {{ h.split('.')[0] }} {{ hostvars[h].node_ip }}:{{ bastion_mfa_port }} check
 {% endfor %}

@@ -2,10 +2,11 @@
 - name: Import common handlers
   ansible.builtin.import_tasks: "../../common/handlers/main.yml"
 
-- name: Reload haproxy
+# 권한(setcap)과 실행 계정 변경은 reload 로 반영되지 않는다
+- name: Restart haproxy
   ansible.builtin.service:
     name: haproxy
-    state: reloaded
+    state: restarted
 
 - name: Restart keepalived
   ansible.builtin.service:

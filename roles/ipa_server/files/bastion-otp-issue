@@ -24,4 +24,4 @@ done < <(ipa otptoken-find --owner="$user" --raw 2>/dev/null | sed -n 's/^ *ipat
 ipa user-unlock "$user" >/dev/null 2>&1 || true
 ipa user-mod "$user" --random | grep -i 'random password'
 ipa otptoken-add --type=totp --owner="$user" --algo=sha1 --digits=6 --desc="bastion $(date +%F)"
-echo "첫 로그인 때 임시 비밀번호를 변경해야 합니다."
+echo "첫 로그인 때 임시 비밀번호를 변경해야 합니다. 변경 화면의 OTP 에는 새 코드(다음 30초)를 입력하세요."

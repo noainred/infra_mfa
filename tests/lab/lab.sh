@@ -42,7 +42,9 @@ up() {
     systemctl is-active -q webui || systemd-run -q --unit webui python3 -m http.server -d /srv/www 8080'
   # 가짜 SIEM
   docker exec mfalab-siem bash -c '
-    systemctl is-active -q siem || systemd-run -q --unit siem sh -c "nc -lk 514 > /var/log/siem.log"'
+    printf "module(load=\"imtcp\")\ninput(type=\"imtcp\" port=\"514\" ruleset=\"siem\")\nruleset(name=\"siem\"){action(type=\"omfile\" file=\"/var/log/siem.log\")}\n" > /etc/rsyslog.d/10-siem.conf
+    touch /var/log/siem.log && chown syslog:adm /var/log/siem.log
+    systemctl restart rsyslog'
   docker cp -q "$work/user_key" mfalab-client:/root/user_key
   docker cp -q "$work/user_key" mfalab-badclient:/root/user_key
   docker exec mfalab-client chown root:root /root/user_key; docker exec mfalab-badclient chown root:root /root/user_key

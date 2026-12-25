@@ -1,4 +1,11 @@
 # {{ ansible_managed }}
+{% if 'bastion' in group_names %}
+# L4 헬스체크(몇 초마다 접속 후 끊음)가 로그를 덮지 않게 제외. 실제 사용자는 원래 IP 로 기록된다.
+if $programname == 'sshd' and ($msg contains 'kex_exchange_identification'
+{%- for ip in (l4_external_health_sources if l4_mode == 'external' else groups['l4'] | map('extract', hostvars, 'node_ip')) %}
+ or $msg contains 'Connection from {{ ip }} port' or $msg contains 'by {{ ip }} port'
+{%- endfor %}) then stop
+{% endif %}
 # 로그 서버가 끊겨도 디스크 큐에 쌓았다가 재전송한다.
 *.* action(type="omfwd" target="{{ syslog_target }}" port="{{ syslog_port }}" protocol="tcp"
            queue.type="LinkedList" queue.filename="infra_mfa_fwd" queue.maxDiskSpace="2g"

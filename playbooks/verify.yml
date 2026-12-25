@@ -3,6 +3,8 @@
 - name: Isilon 차단 확인 (Ansible 실행 서버에서 직접 접속 시도)
   hosts: localhost
   gather_facts: false
+  # localhost 도 인벤토리의 all 변수(ansible_host: node_ip)를 물려받으므로 되돌린다
+  vars: { ansible_host: 127.0.0.1, ansible_connection: local }
   tasks:
     - name: Bastion 이 아닌 곳에서 접속 시도
       ansible.builtin.wait_for:
@@ -32,11 +34,14 @@
   become: true
   gather_facts: false
   tasks:
-    - name: IPA 연결 상태
-      ansible.builtin.command: "sssctl domain-status {{ ipa_domain }} --online"
-      register: verify_sssd
+    - name: IPA 인증 서버와 계정 조회
+      ansible.builtin.shell: |
+        set -e
+        export KRB5CCNAME=MEMORY:verify
+        kinit -k host/{{ inventory_hostname }}
+        sss_cache -g bastion-users
+        getent group bastion-users
       changed_when: false
-      failed_when: "'Online' not in verify_sssd.stdout"
 
     - name: Isilon SSH 도달
       ansible.builtin.wait_for: { host: "{{ item.ip }}", port: "{{ isilon_ssh_port }}", timeout: 5 }
@@ -76,9 +81,11 @@
 - name: 결과
   hosts: localhost
   gather_facts: false
+  # localhost 도 인벤토리의 all 변수(ansible_host: node_ip)를 물려받으므로 되돌린다
+  vars: { ansible_host: 127.0.0.1, ansible_connection: local }
   tasks:
     - name: Isilon 직접 접속 차단 여부 재확인
       ansible.builtin.assert:
         that: verify_isilon is not failed
         fail_msg: "Isilon 에 bastion 을 우회해 접속할 수 있습니다. 위 결과를 확인하세요."
-        success_msg: "모든 점검 통과"
+        success_msg: "Isilon 직접 접속 차단 확인. bastion/L4 결과는 아래 RECAP 의 failed 를 보세요."
