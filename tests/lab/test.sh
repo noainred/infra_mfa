@@ -128,11 +128,15 @@ t_auth() {
 }
 
 t_net() {
+  local n
   out=$(dx badclient timeout 4 nc -zv -w3 $VIP 22 2>&1);              hasnt "허용되지 않은 IP 는 VIP 접속 불가" "$out" 'succeeded'
   out=$(dx badclient timeout 4 nc -zv -w3 172.30.0.21 2222 2>&1);     hasnt "허용되지 않은 IP 는 bastion 직접 접속 불가" "$out" 'succeeded'
   out=$(dx client timeout 4 nc -zv -w3 172.30.0.21 22 2>&1);          hasnt "클라이언트가 관리 포트(22) 직접 접속 불가" "$out" 'succeeded'
   out=$(dx client timeout 4 nc -zv -w3 $ISI 22 2>&1);                 hasnt "클라이언트의 Isilon 직접 접속 불가" "$out" 'succeeded'
-  out=$(dx bastion1 timeout 4 nc -zv -w3 172.30.0.201 9999 2>&1);     hasnt "bastion 에서 임의 목적지로 나갈 수 없음" "$out" 'succeeded|Connected|refused'
+# 수신 포트를 열고 다른 노드에서는 접속되는지 함께 본다. bastion 의 방화벽은 reject 라 "refused" 가 나온다
+  docker exec -d mfalab-client timeout 20 nc -lk 9999; sleep 1
+  has   "(대조) 다른 노드에서는 같은 목적지로 접속" "$(dx isilon timeout 4 nc -zv -w3 172.30.0.201 9999 2>&1)" 'succeeded'
+  hasnt "bastion 에서 임의 목적지로 나갈 수 없음" "$(for n in 1 2 3; do dx bastion$n timeout 4 nc -zv -w3 172.30.0.201 9999 2>&1; done)" 'succeeded|Connected'
 }
 
 t_isilon() {
