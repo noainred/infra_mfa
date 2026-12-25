@@ -14,6 +14,8 @@ RUN --mount=type=secret,id=ca \
  && printf '[lab]\nname=lab\nbaseurl=file:///opt/rpms\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/lab.repo \
  && useradd -m -s /bin/bash ansible && install -d -m700 -o ansible -g ansible /home/ansible/.ssh \
  && echo 'ansible ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ansible \
- && mkdir -p /etc/sysctl.d && systemctl enable sshd && systemctl mask systemd-resolved getty.target console-getty.service
+ && mkdir -p /etc/sysctl.d \
+ && printf '[Unit]\nDescription=Apply sysctl.d (stripped from this image)\nDefaultDependencies=no\nBefore=sysinit.target\n[Service]\nType=oneshot\nExecStart=/usr/sbin/sysctl --system\n[Install]\nWantedBy=sysinit.target\n' > /etc/systemd/system/systemd-sysctl.service \
+ && systemctl enable systemd-sysctl.service sshd && systemctl mask systemd-resolved getty.target console-getty.service
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

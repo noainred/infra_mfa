@@ -102,13 +102,18 @@
     state: directory
     mode: "0755"
 
-# root 로 실행되더라도 네트워크 관련 권한만 남긴다
-- name: HAProxy 권한 제한
+# root 로 실행되더라도 네트워크 관련 권한만 남긴다.
+# EL9 기본 유닛에는 재시작 설정이 없어, 한 번 죽으면 VIP 가 돌아오지 않는다.
+- name: HAProxy 권한 제한과 자동 재시작
   ansible.builtin.copy:
     dest: /etc/systemd/system/haproxy.service.d/10-infra-mfa.conf
     mode: "0644"
     content: |
+      [Unit]
+      StartLimitIntervalSec=0
       [Service]
+      Restart=on-failure
+      RestartSec=2
       CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_KILL
       ProtectSystem=full
       ProtectHome=yes

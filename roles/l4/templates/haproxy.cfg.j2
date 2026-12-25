@@ -22,7 +22,8 @@ defaults
     timeout server 12h
 
 frontend ssh_vip
-    bind {{ vip }}:{{ vip_port }}
+    # VIP 가 아직 없는 대기 L4 에서도 기동되도록 transparent (sysctl ip_nonlocal_bind 에 의존하지 않음)
+    bind {{ vip }}:{{ vip_port }} transparent
     default_backend bastions
 
 backend bastions

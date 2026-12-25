@@ -10,11 +10,14 @@ cache_credentials = False
 krb5_store_password_if_offline = False
 # host 티켓을 받아 검증한다. authentication indicator(otp) 강제의 전제조건.
 krb5_validate = True
-# IPA 서버가 응답 없이 멈추면 libkrb5 는 10초를 기다린 뒤 다음 서버로 넘어간다.
-# 기본값 6초면 그 전에 포기하고 오프라인으로 바뀌어 로그인이 거부된다.
+# IPA 서버가 응답 없이 멈췄을 때 다른 서버로 빨리 넘어가기 위한 값 (KDC 쪽은 krb5.conf.d/infra-mfa.conf).
+# krb5_auth_timeout 의 기본값 6초는 전환이 끝나기 전에 포기해 로그인이 거부된다.
 krb5_auth_timeout = 30
 ldap_opt_timeout = 4
 ldap_network_timeout = 3
+ldap_search_timeout = 5
+# 이름과 달리 로그인마다 하는 HBAC 조회에 쓰인다. 기본값은 60초.
+ldap_enumeration_search_timeout = 5
 # IPA 가 모두 끊겼다 복구됐을 때 재접속 간격. 기본값은 최대 1시간까지 늘어난다.
 offline_timeout = 15
 offline_timeout_max = 30

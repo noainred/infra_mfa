@@ -8,6 +8,19 @@
     mode: "0600"
   notify: Restart sssd
 
+# EL9 의 krb5 는 TCP 로 연결된 KDC 가 응답하지 않아도 계속 기다린다. SSSD 는 사전 인증 단계의 오류를
+# 무시하므로, 그동안 사용자에게는 OTP 없이 "Password:" 만 뜨고 로그인이 실패한다.
+# UDP 를 먼저 쓰면 1초 안에 답이 없을 때 libkrb5 가 다음 IPA 로 넘어간다 (UDP 가 막히면 TCP 사용).
+- name: KDC 전환 설정
+  ansible.builtin.copy:
+    dest: /etc/krb5.conf.d/infra-mfa.conf
+    mode: "0644"
+    content: |
+      [libdefaults]
+        udp_preference_limit = 4096
+        request_timeout = 12s
+  notify: Restart sssd
+
 - name: SSSD 설정 검사
   ansible.builtin.command: sssctl config-check
   changed_when: false

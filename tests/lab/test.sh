@@ -63,6 +63,14 @@ issue() { # 사용자: 토큰 발급 후 임시 비밀번호/시크릿을 변수
   TMPPW=$(sed -n 's/^ *Random password: //p' <<<"$out")
   secret[$1]=$(sed -n 's/.*secret=\([A-Z2-7]*\).*/\1/p' <<<"$out" | head -1)
   [[ -n $TMPPW && -n ${secret[$1]} ]] || { bad "$1 OTP 발급" "$out"; return 1; }
+  # 새 비밀번호와 토큰이 세 IPA 에 모두 복제될 때까지 (IPA 장애 직후에는 복제 재개가 늦다)
+  local n t=$(( $(date +%s) + 90 )) d='dc=infra,dc=example,dc=com'
+  while (( $(date +%s) < t )); do
+    (( $(for n in 1 2 3; do
+      dx ipa$n ldapsearch -Q -LLL -Y EXTERNAL -H ldapi://%2Frun%2Fslapd-INFRA-EXAMPLE-COM.socket -b $d "(|(ipatokenowner=uid=$1,cn=users,cn=accounts,$d)(uid=$1))" ipatokenuniqueid krblastpwdchange 2>/dev/null | grep -iE '^(ipatokenuniqueid|krblastpwdchange)' | sort | md5sum
+    done | sort -u | wc -l) == 1 )) && break
+    sleep 2
+  done
   ok "$1 OTP 발급"
 }
 
@@ -124,13 +132,13 @@ t_net() {
   out=$(dx badclient timeout 4 nc -zv -w3 172.30.0.21 2222 2>&1);     hasnt "허용되지 않은 IP 는 bastion 직접 접속 불가" "$out" 'succeeded'
   out=$(dx client timeout 4 nc -zv -w3 172.30.0.21 22 2>&1);          hasnt "클라이언트가 관리 포트(22) 직접 접속 불가" "$out" 'succeeded'
   out=$(dx client timeout 4 nc -zv -w3 $ISI 22 2>&1);                 hasnt "클라이언트의 Isilon 직접 접속 불가" "$out" 'succeeded'
-  out=$(dx bastion1 timeout 4 nc -zv -w3 172.30.0.201 9999 2>&1);     hasnt "bastion 에서 임의 목적지로 나갈 수 없음" "$out" 'succeeded'
+  out=$(dx bastion1 timeout 4 nc -zv -w3 172.30.0.201 9999 2>&1);     hasnt "bastion 에서 임의 목적지로 나갈 수 없음" "$out" 'succeeded|Connected|refused'
 }
 
 t_isilon() {
   code hong
   out=$(login client hong "$USERPW" "$OTP" 'which nc; nc -zv -w3 172.30.0.50 22; ssh -v -o BatchMode=yes root@isilon-1 true; echo MARK-$((40+2))' $KEY)
-  has "bastion 에서 Isilon SSH 도달" "$out" '22 port .*succeeded'
+  has "bastion 에서 Isilon SSH 도달" "$out" '22 port .*succeeded|Connected to 172.30.0.50:22'
   has "Isilon 호스트 키 검증 통과" "$out" "Host '172.30.0.50' is known and matches"
   sleep 2
   has "세션 화면이 중앙 로그에 기록" "$(dx siem grep -a tlog /var/log/siem.log | tail -20)" 'MARK-42'
@@ -154,7 +162,7 @@ X
 }
 
 t_ha() {
-  local m b
+  local m b svc
   m=$(for l in l4a l4b; do dx $l ip -4 addr show | grep -q "$VIP/" && echo $l; done)
   has "VIP 는 정확히 한 L4 에만 존재" "$m" '^l4[ab]$'; [[ $(wc -l <<<"$m") == 1 ]] || bad "VIP 중복" "$m"
   docker pause "mfalab-$m" >/dev/null; sleep 6
@@ -163,9 +171,10 @@ t_ha() {
   m=$(for l in l4a l4b; do dx $l ip -4 addr show | grep -q "$VIP/" && echo $l; done)
   [[ $(wc -w <<<"$m") == 1 ]] && ok "L4 복구 후 VIP 단일" || bad "L4 복구 후 VIP 단일" "$m"
   b=$(grep -oE 'bastion[123]' <<<"$out" | head -1)
-  dx "$b" systemctl stop ssh; sleep 9
+  svc=$(dx "$b" sh -c "systemctl cat sshd >/dev/null 2>&1 && echo sshd || echo ssh")
+  dx "$b" systemctl stop "$svc"; sleep 9
   code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK; hostname' $KEY)
-  dx "$b" systemctl start ssh
+  dx "$b" systemctl start "$svc"
   has "담당 bastion($b) 장애 시 다른 bastion 으로 로그인" "$out" '^LOGIN-OK'; hasnt "다른 노드로 이동" "$out" "^$b"
 }
 
@@ -178,6 +187,15 @@ t_ipa() {
     if [[ $mode == hang ]]; then docker unpause "mfalab-ipa$n" >/dev/null; else docker network connect --ip "172.30.0.1$n" mfalab "mfalab-ipa$n"; fi
     has "ipa$n 장애($mode) 시 로그인 [$(( $(date +%s)-t0 ))초]" "$out" '^LOGIN-OK'
   done; done
+}
+
+# 방화벽이 KDC 로 가는 UDP 를 막는 망에서도 TCP 로 로그인돼야 한다
+t_noudp() {
+  local n
+  for n in 1 2 3; do dx bastion$n nft 'add table inet noudp; add chain inet noudp out { type filter hook output priority -10; }; add rule inet noudp out udp dport 88 counter drop'; done
+  code hong; out=$(login client hong "$USERPW" "$OTP" 'echo LOGIN-OK' $KEY); has "KDC UDP 차단 시 TCP 로 로그인" "$out" '^LOGIN-OK'
+  has "(대조) UDP 가 실제로 버려짐" "$(for n in 1 2 3; do dx bastion$n nft list table inet noudp; done)" 'packets [1-9]'
+  for n in 1 2 3; do dx bastion$n nft delete table inet noudp; done
 }
 
 # IPA 전부 장애: 캐시로 통과시키지 않고 거부해야 하며, 복구되면 곧 정상화돼야 한다
@@ -222,6 +240,6 @@ t_reboot() {
 }
 
 setup
-[[ $# -gt 0 ]] || set -- t_net t_auth t_isilon t_ha t_ipa t_outage t_leaver t_reboot
+[[ $# -gt 0 ]] || set -- t_net t_auth t_isilon t_ha t_ipa t_noudp t_outage t_leaver t_reboot
 for t in "$@"; do echo "== $t"; $t; done
 echo; echo "통과 $pass, 실패 $fail"; exit $((fail>0))
